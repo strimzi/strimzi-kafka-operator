@@ -194,7 +194,7 @@ public class KafkaAssemblyOperatorKRaftMockTest {
 
     private ResourceOperatorSupplier supplierWithMocks() {
         return new ResourceOperatorSupplier(VertxUtil.asExecutor(vertx.createSharedWorkerExecutor("kubernetes-ops-pool")),
-                client, ResourceUtils.adminClientProvider(), ResourceUtils.kafkaAgentClientProvider(), ResourceUtils.metricsProvider(),
+                client, ResourceUtils.adminClientProvider(), ResourceUtils.kafkaAgentClientProvider(), ResourceUtils.cruiseControlClientProvider(), ResourceUtils.metricsProvider(),
                 new PlatformFeaturesAvailability(false, KubernetesVersion.MINIMAL_SUPPORTED_VERSION));
     }
 

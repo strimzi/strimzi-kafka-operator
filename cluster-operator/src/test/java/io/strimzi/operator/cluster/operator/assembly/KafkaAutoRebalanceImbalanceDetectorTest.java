@@ -42,6 +42,7 @@ import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -400,15 +401,12 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
 
         AtomicReference<Secret> usedApiSecret = new AtomicReference<>();
         AtomicBoolean usedApiAuthEnabled = new AtomicBoolean(true);
-        KafkaAutoRebalanceImbalanceDetector detector = new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
-            @Override
-            protected CruiseControlApi cruiseControlClientProvider(Secret ccSecret, Secret ccApiSecret,
-                                                                   boolean apiAuthEnabled, boolean apiSslEnabled) {
-                usedApiSecret.set(ccApiSecret);
-                usedApiAuthEnabled.set(apiAuthEnabled);
-                return mockApi;
-            }
-        };
+        when(supplier.cruiseControlClientProvider.createCruiseControlClient(anyInt(), any(), any(), anyBoolean(), anyBoolean())).thenAnswer(invocation -> {
+            usedApiSecret.set(invocation.getArgument(2));
+            usedApiAuthEnabled.set(invocation.getArgument(3));
+            return mockApi;
+        });
+        KafkaAutoRebalanceImbalanceDetector detector = new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier);
 
         GoalViolationInfo result = detector.checkForGoalViolations().toCompletableFuture().join();
 
@@ -428,15 +426,13 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
     }
 
     private KafkaAutoRebalanceImbalanceDetector capturingDetector(Kafka kafka, CruiseControlApi api, AtomicReference<Secret> usedCcSecret, AtomicBoolean usedApiSslEnabled) {
-        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
-            @Override
-            protected CruiseControlApi cruiseControlClientProvider(Secret ccSecret, Secret ccApiSecret,
-                                                                   boolean apiAuthEnabled, boolean apiSslEnabled) {
-                usedCcSecret.set(ccSecret);
-                usedApiSslEnabled.set(apiSslEnabled);
-                return api;
-            }
+        when(supplier.cruiseControlClientProvider.createCruiseControlClient(anyInt(), any(), any(), anyBoolean(), anyBoolean())).thenAnswer(invocation -> {
+            usedCcSecret.set(invocation.getArgument(1));
+            usedApiSslEnabled.set(invocation.getArgument(4));
+            return api;
+        });
 
+        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
             @Override
             protected String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return "localhost";
@@ -464,13 +460,9 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
     }
 
     private KafkaAutoRebalanceImbalanceDetector detectorWithApi(Kafka kafka, CruiseControlApi api) {
-        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
-            @Override
-            protected CruiseControlApi cruiseControlClientProvider(Secret ccSecret, Secret ccApiSecret,
-                                                                   boolean apiAuthEnabled, boolean apiSslEnabled) {
-                return api;
-            }
+        when(supplier.cruiseControlClientProvider.createCruiseControlClient(anyInt(), any(), any(), anyBoolean(), anyBoolean())).thenReturn(api);
 
+        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
             @Override
             protected String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return "localhost";

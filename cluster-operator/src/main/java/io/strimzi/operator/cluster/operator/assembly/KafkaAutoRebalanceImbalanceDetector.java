@@ -20,7 +20,7 @@ import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.ReconciliationLogger;
 import io.strimzi.operator.common.Util;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
-import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.GoalViolationInfo;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlConfigurationParameters;
@@ -45,12 +45,14 @@ import java.util.stream.Stream;
 public class KafkaAutoRebalanceImbalanceDetector {
 
     private static final ReconciliationLogger LOGGER = ReconciliationLogger.create(KafkaAutoRebalanceImbalanceDetector.class.getName());
+    private static final int HTTP_IDLE_TIMEOUT_SECONDS = 60;
 
     private final Reconciliation reconciliation;
     private final Kafka kafkaCr;
     private final CrdOperator<KubernetesClient, KafkaRebalance, KafkaRebalanceList> kafkaRebalanceOperator;
     private final SecretOperator secretOperator;
     private final ConfigMapOperator configMapOperator;
+    private final CruiseControlClientProvider cruiseControlClientProvider;
 
     /**
      * Constructs the imbalance detector
@@ -68,22 +70,7 @@ public class KafkaAutoRebalanceImbalanceDetector {
         this.secretOperator = supplier.secretOperations;
         this.kafkaRebalanceOperator = supplier.kafkaRebalanceOperator;
         this.configMapOperator = supplier.configMapOperations;
-    }
-
-    /**
-     * Creates an instance of the Cruise Control API client.
-     * Overriding this method can be used in tests to inject a mock client.
-     *
-     * @param ccSecret          Cruise Control secret (null when API SSL is not enabled)
-     * @param ccApiSecret       Cruise Control API secret (null when API authentication is not enabled)
-     * @param apiAuthEnabled    Whether API authentication is enabled
-     * @param apiSslEnabled     Whether API SSL is enabled
-     *
-     * @return  Cruise Control API client instance
-     */
-    protected CruiseControlApi cruiseControlClientProvider(Secret ccSecret, Secret ccApiSecret,
-                                                           boolean apiAuthEnabled, boolean apiSslEnabled) {
-        return new CruiseControlApiImpl(60, ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
+        this.cruiseControlClientProvider = supplier.cruiseControlClientProvider;
     }
 
     /**
@@ -167,7 +154,7 @@ public class KafkaAutoRebalanceImbalanceDetector {
                         return CompletableFuture.completedFuture(null);
                     }
 
-                    CruiseControlApi ccApi = cruiseControlClientProvider(ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
+                    CruiseControlApi ccApi = cruiseControlClientProvider.createCruiseControlClient(HTTP_IDLE_TIMEOUT_SECONDS, ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
 
                     String ccHost = cruiseControlHost(reconciliation.name(), reconciliation.namespace());
                     int ccPort = cruiseControlPort();

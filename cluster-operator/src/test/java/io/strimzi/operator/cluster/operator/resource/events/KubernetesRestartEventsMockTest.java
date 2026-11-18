@@ -212,6 +212,7 @@ public class KubernetesRestartEventsMockTest {
                 client,
                 ResourceUtils.adminClientProvider(),
                 ResourceUtils.kafkaAgentClientProvider(),
+                ResourceUtils.cruiseControlClientProvider(),
                 ResourceUtils.metricsProvider(),
                 PFA
         );
@@ -618,6 +619,7 @@ public class KubernetesRestartEventsMockTest {
                 client,
                 adminClientProvider,
                 ResourceUtils.kafkaAgentClientProvider(),
+                ResourceUtils.cruiseControlClientProvider(),
                 ResourceUtils.metricsProvider(),
                 PFA
         );

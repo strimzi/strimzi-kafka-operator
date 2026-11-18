@@ -29,7 +29,6 @@ import io.strimzi.operator.cluster.ResourceUtils;
 import io.strimzi.operator.cluster.operator.VertxUtil;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.common.Annotations;
-import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
 import io.strimzi.operator.common.cruisecontrol.MockCruiseControl;
 import io.strimzi.operator.common.model.Labels;
@@ -144,7 +143,10 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
         }
 
         supplier = new ResourceOperatorSupplier(VertxUtil.asExecutor(vertx.createSharedWorkerExecutor("kubernetes-ops-pool")),
-                client, ResourceUtils.adminClientProvider(), ResourceUtils.kafkaAgentClientProvider(), ResourceUtils.metricsProvider(), PFA);
+                client, ResourceUtils.adminClientProvider(), ResourceUtils.kafkaAgentClientProvider(),
+                // Use a short idle timeout for the mocked Cruise Control server
+                (idleTimeout, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled),
+                ResourceUtils.metricsProvider(), PFA);
 
         // Override to inject mocked cruise control address so real cruise control not required
         krao = createKafkaRebalanceAssemblyOperator(ResourceUtils.dummyClusterOperatorConfig());
@@ -164,11 +166,6 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
             @Override
             public String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return HOST;
-            }
-
-            @Override
-            public CruiseControlApi cruiseControlClientProvider(Secret clusterCaCertSecret, Secret ccApiSecret, boolean apiAuthEnabled, boolean apiSslEnabled) {
-                return new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
             }
         };
     }

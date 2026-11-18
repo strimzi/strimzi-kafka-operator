@@ -28,6 +28,7 @@ import io.strimzi.operator.cluster.operator.resource.DefaultKafkaAgentClientProv
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.common.DefaultAdminClientProvider;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.cruisecontrol.DefaultCruiseControlClientProvider;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.platform.KubernetesVersion;
 import io.strimzi.test.mockkube3.MockKube3;
@@ -159,6 +160,7 @@ public class KafkaMirrorMaker2AssemblyOperatorMockTest {
                 client,
                 new DefaultAdminClientProvider(),
                 new DefaultKafkaAgentClientProvider(),
+                new DefaultCruiseControlClientProvider(),
                 ResourceUtils.metricsProvider(),
                 PFA);
         podSetController = new StrimziPodSetController(namespace, Labels.EMPTY, supplier.kafkaOperator, supplier.connectOperator, supplier.mirrorMaker2Operator, supplier.strimziPodSetOperator, supplier.podOperations, supplier.metricsProvider, Integer.parseInt(ClusterOperatorConfig.POD_SET_CONTROLLER_WORK_QUEUE_SIZE.defaultValue()));

@@ -181,6 +181,7 @@ public class KafkaAssemblyOperatorCustomCertMockTest {
                 client,
                 ResourceUtils.adminClientProvider(),
                 ResourceUtils.kafkaAgentClientProvider(),
+                ResourceUtils.cruiseControlClientProvider(),
                 ResourceUtils.metricsProvider(),
                 pfa
         );

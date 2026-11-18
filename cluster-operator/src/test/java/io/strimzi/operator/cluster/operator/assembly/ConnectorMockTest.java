@@ -45,6 +45,7 @@ import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.DefaultAdminClientProvider;
 import io.strimzi.operator.common.MetricsProvider;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.cruisecontrol.DefaultCruiseControlClientProvider;
 import io.strimzi.operator.common.metrics.MetricsHolder;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.platform.KubernetesVersion;
@@ -191,6 +192,7 @@ public class ConnectorMockTest {
                 client,
                 new DefaultAdminClientProvider(),
                 new DefaultKafkaAgentClientProvider(),
+                new DefaultCruiseControlClientProvider(),
                 metricsProvider,
                 pfa);
 

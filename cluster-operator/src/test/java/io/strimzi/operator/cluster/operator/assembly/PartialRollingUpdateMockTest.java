@@ -206,6 +206,7 @@ public class PartialRollingUpdateMockTest {
                 VertxUtil.asExecutor(vertx.createSharedWorkerExecutor("kubernetes-ops-pool")),
                 bootstrapClient,
                 ResourceUtils.adminClientProvider(), ResourceUtils.kafkaAgentClientProvider(),
+                ResourceUtils.cruiseControlClientProvider(),
                 ResourceUtils.metricsProvider(),
                 pfa
         );

@@ -43,7 +43,7 @@ import io.strimzi.operator.common.ReconciliationLogger;
 import io.strimzi.operator.common.cruisecontrol.AbstractRebalanceOptions;
 import io.strimzi.operator.common.cruisecontrol.AddBrokerOptions;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
-import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlRebalanceResponse;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlRestException;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlUserTasksResponse;
@@ -163,6 +163,7 @@ public class KafkaRebalanceAssemblyOperator
     /* test */ static final String BROKER_LOAD_KEY = "brokerLoad.json";
     private final CrdOperator<KubernetesClient, KafkaRebalance, KafkaRebalanceList> kafkaRebalanceOperator;
     private final CrdOperator<KubernetesClient, Kafka, KafkaList> kafkaOperator;
+    private final CruiseControlClientProvider cruiseControlClientProvider;
     private final SecretOperator secretOperations;
     private final LabelSelector kafkaSelector;
     private final ConfigMapOperator configMapOperator;
@@ -198,23 +199,10 @@ public class KafkaRebalanceAssemblyOperator
             ? null : new LabelSelector(null, config.getCustomResourceSelector().toMap());
         this.kafkaRebalanceOperator = supplier.kafkaRebalanceOperator;
         this.kafkaOperator = supplier.kafkaOperator;
+        this.cruiseControlClientProvider = supplier.cruiseControlClientProvider;
         this.configMapOperator = supplier.configMapOperations;
         this.secretOperations = supplier.secretOperations;
         this.cruiseControlPort = cruiseControlPort;
-    }
-
-    /**
-     * Provides an implementation of the Cruise Control API client
-     *
-     * @param clusterCaCertSecret Cluster CA certificate Secret, used to trust the Cruise Control TLS server (null when SSL is not enabled)
-     * @param ccApiSecret Cruise Control API secret (null when API authentication is not enabled)
-     * @param apiAuthEnabled if enabled, configures auth
-     * @param apiSslEnabled if enabled, configures SSL
-     * @return Cruise Control API client instance
-     */
-    public CruiseControlApi cruiseControlClientProvider(Secret clusterCaCertSecret, Secret ccApiSecret,
-                                                           boolean apiAuthEnabled, boolean apiSslEnabled) {
-        return new CruiseControlApiImpl(HTTP_DEFAULT_IDLE_TIMEOUT_SECONDS, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
     }
 
     /**
@@ -1244,7 +1232,7 @@ public class KafkaRebalanceAssemblyOperator
                                 }
 
                                 CruiseControlConfiguration ccConfig = new CruiseControlConfiguration(reconciliation, kafka.getSpec().getCruiseControl().getConfig().entrySet(), Map.of());
-                                CruiseControlApi apiClient = cruiseControlClientProvider(clusterCaCertSecret, ccApiSecret, ccConfig.isApiAuthEnabled(), usesTlsEncryption);
+                                CruiseControlApi apiClient = cruiseControlClientProvider.createCruiseControlClient(HTTP_DEFAULT_IDLE_TIMEOUT_SECONDS, clusterCaCertSecret, ccApiSecret, ccConfig.isApiAuthEnabled(), usesTlsEncryption);
 
                                 // get latest KafkaRebalance state as it may have changed (see the patching above with "refresh" annotation)
                                 return VertxUtil.toFuture(kafkaRebalanceOperator.getAsync(kafkaRebalance.getMetadata().getNamespace(), kafkaRebalance.getMetadata().getName()))
