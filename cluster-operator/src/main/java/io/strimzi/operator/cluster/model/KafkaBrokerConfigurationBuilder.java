@@ -433,7 +433,7 @@ public class KafkaBrokerConfigurationBuilder {
     /**
      * Returns the principals of the Service Accounts of the internal components which connect to the Kafka cluster.
      * The Kafka nodes and the Cluster Operator are always included. The optional components (Entity Operator, Kafka
-     * Exporter, and Cruise Control) are included only when they are deployed.
+     * Exporter, Extra Metrics, and Cruise Control) are included only when they are deployed.
      *
      * @param namespace             Namespace of the Kafka cluster
      * @param clusterName           Name of the Kafka cluster
@@ -453,6 +453,10 @@ public class KafkaBrokerConfigurationBuilder {
 
         if (deployedComponents.kafkaExporter()) {
             principals.add(serviceAccountPrincipal(namespace, KafkaExporterResources.serviceAccountName(clusterName)));
+        }
+
+        if (deployedComponents.extraMetrics()) {
+            principals.add(serviceAccountPrincipal(namespace, ExtraMetricsResources.serviceAccountName(clusterName)));
         }
 
         if (deployedComponents.cruiseControl()) {
@@ -655,6 +659,10 @@ public class KafkaBrokerConfigurationBuilder {
 
                 if (deployedComponents.kafkaExporter()) {
                     superUsers.add(String.format("User:CN=%s,O=io.strimzi", KafkaExporterResources.componentName(clusterName)));
+                }
+
+                if (deployedComponents.extraMetrics()) {
+                    superUsers.add(String.format("User:CN=%s,O=io.strimzi", ExtraMetricsResources.componentName(clusterName)));
                 }
 
                 if (deployedComponents.cruiseControl()) {
