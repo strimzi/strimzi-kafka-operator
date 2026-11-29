@@ -38,7 +38,7 @@
       }
     ]
   },
-  "description": "Kafka topics and consumer groups (Sova)",
+  "description": "Kafka topics and consumer groups (Extra Metrics)",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
@@ -1762,7 +1762,7 @@
           "type": "timeseries"
         }
       ],
-      "title": "Sova health",
+      "title": "Extra Metrics health",
       "type": "row"
     }
   ],
@@ -1771,7 +1771,7 @@
   "tags": [
     "Strimzi",
     "Kafka",
-    "Sova"
+    "Extra Metrics"
   ],
   "templating": {
     "list": [
@@ -1906,8 +1906,8 @@
     ]
   },
   "timezone": "browser",
-  "title": "Strimzi Sova",
-  "uid": "strimzi-sova",
+  "title": "Strimzi Extra Metrics",
+  "uid": "strimzi-extra-metrics",
   "version": 1,
   "weekStart": ""
 }
