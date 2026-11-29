@@ -18,6 +18,7 @@ You can find example Grafana dashboards and other metrics configuration files in
 metrics
 ├── grafana-dashboards <1>
 │   ├── strimzi-cruise-control.json
+│   ├── strimzi-extra-metrics.json
 │   ├── strimzi-kafka-bridge.json
 │   ├── strimzi-kafka-connect.json
 │   ├── strimzi-kafka-exporter.json
@@ -26,7 +27,6 @@ metrics
 │   ├── strimzi-kafka.json
 |   ├── strimzi-kraft.json
 │   ├── strimzi-operators.json
-│   ├── strimzi-sova.json
 ├── grafana-install
 │   └── grafana.yaml <2>
 ├── kube-state-metrics <3>
@@ -45,13 +45,13 @@ metrics
 │    │  ├── entity-operator-metrics.yaml
 │    │  └── kafka-resources-metrics.yaml
 │    ├── prometheus-rules <8>
+│    │  ├── prometheus-extra-metrics-rules.yaml
 │    │  ├── prometheus-kafka-bridge-rules.yaml
 │    │  ├── prometheus-kafka-certificate-rules.yaml
 │    │  ├── prometheus-kafka-connect-rules.yaml
 │    │  ├── prometheus-kafka-rules.yaml
 │    │  ├── prometheus-kafka-exporter-topic-rules.yaml
 │    │  ├── prometheus-mirrormaker2-rules.yaml
-│    │  ├── prometheus-sova-rules.yaml
 │    │  ├── prometheus-strimzi-cluster-operator-rules.yaml
 │    │  └── prometheus-strimzi-entity-operator-rules.yaml
 │    └── prometheus.yaml <9>

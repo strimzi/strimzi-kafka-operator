@@ -38,7 +38,7 @@
       }
     ]
   },
-  "description": "Kafka topics and consumer groups",
+  "description": "Kafka topics and consumer groups (Kafka Exporter is deprecated, use the Strimzi Extra Metrics dashboard instead)",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "gnetId": 7589,
