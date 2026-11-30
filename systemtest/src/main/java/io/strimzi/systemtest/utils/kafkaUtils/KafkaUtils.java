@@ -524,10 +524,17 @@ public class KafkaUtils {
     public static void waitUntilKafkaHasAutoRebalanceState(final String namespaceName,
                                                            final String clusterName,
                                                            final KafkaAutoRebalanceState expectedState) {
+        waitUntilKafkaHasAutoRebalanceState(namespaceName, clusterName, expectedState, TestConstants.GLOBAL_TIMEOUT);
+    }
+
+    public static void waitUntilKafkaHasAutoRebalanceState(final String namespaceName,
+                                                           final String clusterName,
+                                                           final KafkaAutoRebalanceState expectedState,
+                                                           final long timeout) {
         TestUtils.waitFor(
             String.format("Kafka cluster %s/%s and KafkaRebalance state: '%s'", clusterName, namespaceName, expectedState),
             TestConstants.GLOBAL_POLL_INTERVAL,
-            TestConstants.GLOBAL_TIMEOUT,
+            timeout,
             () -> {
                 Kafka kafka = kafkaClient().inNamespace(namespaceName).withName(clusterName).get();
                 if (kafka == null || kafka.getStatus() == null) {
@@ -543,53 +550,24 @@ public class KafkaUtils {
     }
 
     /**
-     * Waits until the Kafka cluster in the given namespace reaches the specified AutoRebalance mode (without broker list).
-     * Used for imbalance mode where no broker IDs are included.
+     * Waits until the Kafka cluster in the given namespace reaches the specified AutoRebalance mode.
+     * Optionally validates specific broker IDs are part of the mode.
      *
      * @param namespaceName                     The name of the Kubernetes namespace where the Kafka cluster resides.
      * @param clusterName                       The name of the Kafka cluster.
      * @param expectedKafkaAutoRebalanceMode    The expected {@link KafkaAutoRebalanceMode} that the Kafka cluster should reach.
+     * @param scalingBrokers                    Optional list of expected broker IDs. If null, brokers are not validated.
      */
     public static void waitUntilKafkaHasExpectedAutoRebalanceMode(final String namespaceName,
                                                                   final String clusterName,
-                                                                  final KafkaAutoRebalanceMode expectedKafkaAutoRebalanceMode) {
+                                                                  final KafkaAutoRebalanceMode expectedKafkaAutoRebalanceMode,
+                                                                  final List<Integer> scalingBrokers) {
+        final String description = scalingBrokers == null
+            ? String.format("Kafka cluster %s/%s and KafkaRebalance mode '%s'", namespaceName, clusterName, expectedKafkaAutoRebalanceMode)
+            : String.format("Kafka cluster %s/%s and KafkaRebalance mode '%s' with brokers %s", namespaceName, clusterName, expectedKafkaAutoRebalanceMode, scalingBrokers);
+
         TestUtils.waitFor(
-            String.format("Kafka cluster %s/%s and KafkaRebalance mode '%s'",
-                namespaceName, clusterName, expectedKafkaAutoRebalanceMode),
-            TestConstants.GLOBAL_POLL_INTERVAL,
-            TestConstants.GLOBAL_TIMEOUT,
-            () -> {
-                final Kafka kafka = kafkaClient().inNamespace(namespaceName).withName(clusterName).get();
-                if (kafka == null || kafka.getStatus() == null || kafka.getStatus().getAutoRebalance() == null) {
-                    return false;
-                }
-
-                final List<KafkaAutoRebalanceStatusBrokers> autoRebalanceModeBrokersList = kafka.getStatus().getAutoRebalance().getModes();
-                if (autoRebalanceModeBrokersList == null) {
-                    return false;
-                }
-
-                return autoRebalanceModeBrokersList.stream()
-                    .anyMatch(modeBrokers -> modeBrokers.getMode().equals(expectedKafkaAutoRebalanceMode));
-            }
-        );
-    }
-
-    /**
-     * Waits until the Kafka cluster in the given namespace reaches the specified AutoRebalance mode and brokers.
-     *
-     * @param namespaceName                     The name of the Kubernetes namespace where the Kafka cluster resides.
-     * @param clusterName                       The name of the Kafka cluster.
-     * @param expectedKafkaAutoRebalanceMode    The expected {@link KafkaAutoRebalanceMode} that the Kafka cluster should reach.
-     * @param scalingBrokers                    A list of expected broker IDs that the Kafka cluster should have in AutoRebalance state.
-     */
-    public static void waitUntilKafkaHasExpectedAutoRebalanceModeAndBrokers(final String namespaceName,
-                                                                            final String clusterName,
-                                                                            final KafkaAutoRebalanceMode expectedKafkaAutoRebalanceMode,
-                                                                            final List<Integer> scalingBrokers) {
-        TestUtils.waitFor(
-            String.format("Kafka cluster %s/%s and KafkaRebalance mode '%s' with brokers %s",
-                namespaceName, clusterName, expectedKafkaAutoRebalanceMode, scalingBrokers),
+            description,
             TestConstants.GLOBAL_POLL_INTERVAL,
             TestConstants.GLOBAL_TIMEOUT,
             () -> {
@@ -605,9 +583,39 @@ public class KafkaUtils {
 
                 return autoRebalanceModeBrokersList.stream()
                     .anyMatch(modeBrokers -> modeBrokers.getMode().equals(expectedKafkaAutoRebalanceMode)
-                        && modeBrokers.getBrokers().equals(scalingBrokers));
+                        && (scalingBrokers == null || modeBrokers.getBrokers().equals(scalingBrokers)));
             }
         );
+    }
+
+    /**
+     * Waits until the Kafka cluster in the given namespace reaches the specified AutoRebalance mode (without broker validation).
+     *
+     * @param namespaceName                     The name of the Kubernetes namespace where the Kafka cluster resides.
+     * @param clusterName                       The name of the Kafka cluster.
+     * @param expectedKafkaAutoRebalanceMode    The expected {@link KafkaAutoRebalanceMode} that the Kafka cluster should reach.
+     */
+    public static void waitUntilKafkaHasExpectedAutoRebalanceMode(final String namespaceName,
+                                                                  final String clusterName,
+                                                                  final KafkaAutoRebalanceMode expectedKafkaAutoRebalanceMode) {
+        waitUntilKafkaHasExpectedAutoRebalanceMode(namespaceName, clusterName, expectedKafkaAutoRebalanceMode, null);
+    }
+
+    /**
+     * Waits until the Kafka cluster in the given namespace reaches the specified AutoRebalance mode and brokers.
+     *
+     * @param namespaceName                     The name of the Kubernetes namespace where the Kafka cluster resides.
+     * @param clusterName                       The name of the Kafka cluster.
+     * @param expectedKafkaAutoRebalanceMode    The expected {@link KafkaAutoRebalanceMode} that the Kafka cluster should reach.
+     * @param scalingBrokers                    A list of expected broker IDs that the Kafka cluster should have in AutoRebalance state.
+     * @deprecated Use {@link #waitUntilKafkaHasExpectedAutoRebalanceMode(String, String, KafkaAutoRebalanceMode, List)} instead.
+     */
+    @Deprecated(since = "latest", forRemoval = true)
+    public static void waitUntilKafkaHasExpectedAutoRebalanceModeAndBrokers(final String namespaceName,
+                                                                            final String clusterName,
+                                                                            final KafkaAutoRebalanceMode expectedKafkaAutoRebalanceMode,
+                                                                            final List<Integer> scalingBrokers) {
+        waitUntilKafkaHasExpectedAutoRebalanceMode(namespaceName, clusterName, expectedKafkaAutoRebalanceMode, scalingBrokers);
     }
 
     /**

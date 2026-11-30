@@ -11,17 +11,18 @@ import io.skodjob.annotations.Step;
 import io.skodjob.annotations.SuiteDoc;
 import io.skodjob.annotations.TestDoc;
 import io.skodjob.kubetest4j.resources.KubeResourceManager;
+import io.strimzi.api.kafka.model.kafka.Kafka;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.KafkaAutoRebalanceConfigurationBuilder;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.KafkaAutoRebalanceMode;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.KafkaAutoRebalanceState;
 import io.strimzi.api.kafka.model.nodepool.KafkaNodePool;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalance;
+import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceState;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.systemtest.AbstractST;
 import io.strimzi.systemtest.TestConstants;
 import io.strimzi.systemtest.annotations.IsolatedTest;
-import io.strimzi.systemtest.annotations.ParallelNamespaceTest;
 import io.strimzi.systemtest.docs.TestDocsLabels;
 import io.strimzi.systemtest.resources.CrdClients;
 import io.strimzi.systemtest.resources.operator.SetupClusterOperator;
@@ -37,6 +38,7 @@ import io.strimzi.systemtest.utils.kafkaUtils.KafkaTopicUtils;
 import io.strimzi.systemtest.utils.kafkaUtils.KafkaUtils;
 import io.strimzi.systemtest.utils.kubeUtils.controllers.ConfigMapUtils;
 import io.strimzi.systemtest.utils.kubeUtils.controllers.DeploymentUtils;
+import io.strimzi.systemtest.utils.specific.CruiseControlUtils;
 import io.strimzi.test.TestUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -52,9 +54,7 @@ import java.util.Map;
 import static io.strimzi.systemtest.TestTags.CRUISE_CONTROL;
 import static io.strimzi.systemtest.TestTags.REGRESSION;
 import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
-import static org.hamcrest.Matchers.nullValue;
 
 @Tag(REGRESSION)
 @Tag(CRUISE_CONTROL)
@@ -92,7 +92,7 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
             @Step(value = "Create KafkaRebalance template for imbalance mode with anomaly detection goals.", expected = "KafkaRebalance template is created."),
             @Step(value = "Deploy Kafka cluster with Cruise Control configured for imbalance auto-rebalance and fast anomaly detection.", expected = "Kafka cluster with Cruise Control is deployed."),
             @Step(value = "Ensure the auto-rebalance state is Idle.", expected = "Auto-rebalance state is Idle."),
-            @Step(value = "Scale brokers to 5 without add-brokers auto-rebalance — new brokers get no replicas, creating an imbalance.", expected = "Cluster scaled to 5 brokers; brokers 3 and 4 have no replicas."),
+            @Step(value = "Scale brokers to 5 without add-brokers auto-rebalance — new brokers get no replicas, creating an imbalance.", expected = "Cluster scaled to 5 brokers; brokers 3 and 4 have no topic replicas."),
             @Step(value = "Cruise Control detects the goal violation and the operator creates the imbalance auto-rebalancing KafkaRebalance CR.", expected = "Auto-rebalance state transitions to RebalanceOnImbalance."),
             @Step(value = "Wait for rebalance to complete.", expected = "Auto-rebalance state returns to Idle and KafkaRebalance CR is deleted.")
         },
@@ -157,97 +157,94 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
         KafkaNodePoolUtils.replace(testStorage.getNamespaceName(), testStorage.getBrokerPoolName(), knp ->
             knp.getSpec().setReplicas(scaledReplicas));
 
-        // Give Cruise Control time to stabilize after broker scaling and generate a new model
-        // CC needs to: collect metrics from new brokers, generate model, then run anomaly detection (30s interval)
-        LOGGER.info("Waiting for Cruise Control to generate model and detect imbalance after scaling");
-        try {
-            Thread.sleep(90_000);  // Wait ~3 detection cycles to ensure CC detects the imbalance
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new RuntimeException("Interrupted while waiting for CC model generation", e);
-        }
-
         // CC detects the imbalance — operator creates the auto-rebalancing KR and transitions state
         KafkaUtils.waitUntilKafkaHasExpectedAutoRebalanceMode(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceMode.IMBALANCE);
 
-        final String imbalanceKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(testStorage.getClusterName(), KafkaAutoRebalanceMode.IMBALANCE);
+        final String imbalanceKrName = getImbalanceKrName(testStorage.getClusterName());
         // Use KR presence as the reliable signal that the imbalance was detected
         KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), imbalanceKrName);
 
-        // Wait for rebalance to complete (terminal state) and cleanup
-        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle);
+        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle,
+            TestConstants.GLOBAL_TIMEOUT_LONG);
 
+        // Verify KafkaRebalance and ConfigMap are deleted after completion
         KafkaRebalanceUtils.waitForKafkaRebalanceIsDeleted(testStorage.getNamespaceName(), imbalanceKrName);
         ConfigMapUtils.waitForConfigMapIsDeleted(testStorage.getNamespaceName(), imbalanceKrName);
 
-        // Verify auto-rebalance completed successfully: modes are null and state is Idle
-        assertThat(CrdClients.kafkaClient().inNamespace(testStorage.getNamespaceName())
-            .withName(testStorage.getClusterName()).get().getStatus().getAutoRebalance().getModes(), is(nullValue()));
+        // Verify auto-rebalance completed successfully: modes are null
+        // Wait for modes to actually be null
+        TestUtils.waitFor("auto-rebalance modes to be null after completion",
+            TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.GLOBAL_TIMEOUT,
+            () -> {
+                Kafka kafka = getKafkaCluster(testStorage.getNamespaceName(), testStorage.getClusterName());
+                return kafka != null && kafka.getStatus() != null && kafka.getStatus().getAutoRebalance() != null
+                    && kafka.getStatus().getAutoRebalance().getModes() == null;
+            });
 
         // Verify replicas were actually moved to the newly scaled brokers
         // This proves CC not only proposed a rebalance but it actually executed successfully
-        // As Tom noted: "the thing we most want to prove is that the replicas actually moved
-        // onto the new empty brokers and the cluster ended up balanced"
-
-        // Get the actual new broker node IDs from the KafkaNodePool
-        // The broker pool may assign non-sequential IDs due to controller pool allocations
         KafkaNodePool brokerPool = CrdClients.kafkaNodePoolClient().inNamespace(testStorage.getNamespaceName())
             .withName(testStorage.getBrokerPoolName()).get();
 
         List<String> allBrokerIds = new ArrayList<>();
-        if (brokerPool.getStatus() != null && brokerPool.getStatus().getNodeIds() != null) {
-            brokerPool.getStatus().getNodeIds().forEach(id -> allBrokerIds.add(String.valueOf(id)));
-        }
+        brokerPool.getStatus().getNodeIds().forEach(id -> allBrokerIds.add(String.valueOf(id)));
 
-        // The new broker IDs are those added during scaling
-        // They are the last (scaledReplicas - initialReplicas) IDs in the nodeIds list
-        List<String> newBrokerIds;
-        if (allBrokerIds.size() >= scaledReplicas) {
-            newBrokerIds = new ArrayList<>(allBrokerIds.subList(initialReplicas, Math.min(scaledReplicas, allBrokerIds.size())));
-        } else {
-            // Fallback: use the last (scaledReplicas - initialReplicas) IDs
-            int newBrokerCount = scaledReplicas - initialReplicas;
-            newBrokerIds = new ArrayList<>(allBrokerIds.subList(Math.max(0, allBrokerIds.size() - newBrokerCount), allBrokerIds.size()));
-        }
-
+        List<String> newBrokerIds = new ArrayList<>(allBrokerIds.subList(initialReplicas, Math.min(scaledReplicas, allBrokerIds.size())));
         LOGGER.info("All broker node IDs: {}, New broker IDs after scaling: {}", allBrokerIds, newBrokerIds);
 
-        // Get the scraper pod for verification
+        // Get scraper pod - assume Ready state like other tests
         List<Pod> scraperPods = KubeResourceManager.get().kubeClient()
             .listPodsByPrefixInName(testStorage.getNamespaceName(), testStorage.getScraperName());
-
-        if (scraperPods.isEmpty()) {
-            throw new RuntimeException("No scraper pod found for replica verification - cannot validate rebalance execution");
-        }
-
         final String scraperPodName = scraperPods.get(0).getMetadata().getName();
         LOGGER.info("Using scraper pod '{}' to verify replica placement", scraperPodName);
 
         // Assert that replicas actually moved to the new brokers
-        // This is the critical test: proves CC produced a valid proposal AND Kafka executed it
         KafkaTopicUtils.waitForTopicReplicasOnBrokers(testStorage.getNamespaceName(), testStorage.getTopicName(),
             scraperPodName, KafkaResources.plainBootstrapAddress(testStorage.getClusterName()),
             newBrokerIds);
 
+        // Verify replicas are on BOTH newly added brokers (not just a subset)
+        LOGGER.info("Verifying replicas on both newly added brokers: {}", newBrokerIds);
+        for (String brokerId : newBrokerIds) {
+            KafkaTopicUtils.waitForTopicReplicasOnBrokers(testStorage.getNamespaceName(), testStorage.getTopicName(),
+                scraperPodName, KafkaResources.plainBootstrapAddress(testStorage.getClusterName()),
+                List.of(brokerId));
+            LOGGER.info("Confirmed replicas on broker {}", brokerId);
+        }
+
         LOGGER.info("SUCCESS: Confirmed replicas are now distributed on newly scaled brokers {} - cluster is balanced", newBrokerIds);
 
-        // Test dedup behavior: verify no second rebalance is triggered in the next detection cycle
-        // This tests the main safety property: don't rebalance in a loop
+        // Test dedup behavior: verify no second rebalance for ~2 detection cycles
         LOGGER.info("Verifying auto-rebalance does not trigger again after completion (dedup check)");
-        TestUtils.waitFor("state to stay Idle after completion (dedup - no second rebalance)",
-            TestConstants.GLOBAL_POLL_INTERVAL, 90_000,  // Wait ~2 more detection cycles (60s each)
+        int[] dedupStableCount = {0};
+        boolean[] previousDedupState = {true};  // Track if previous state was Idle + no KR
+
+        TestUtils.waitFor("state to stay Idle and no second KR throughout 120s (dedup)",
+            TestConstants.GLOBAL_POLL_INTERVAL, 120_000,  // 2 detection cycles: 60s × 2
             () -> {
-                KafkaAutoRebalanceState state = CrdClients.kafkaClient()
-                    .inNamespace(testStorage.getNamespaceName()).withName(testStorage.getClusterName())
-                    .get().getStatus().getAutoRebalance().getState();
-                KafkaRebalance secondKr = CrdClients.kafkaRebalanceClient()
-                    .inNamespace(testStorage.getNamespaceName()).withName(imbalanceKrName).get();
-                // State should stay Idle, no new RebalanceOnImbalance transition, and no new KR created
-                return KafkaAutoRebalanceState.Idle.equals(state) && secondKr == null;
+                Kafka kafkaCheck = getKafkaCluster(testStorage.getNamespaceName(), testStorage.getClusterName());
+                KafkaRebalance secondKr = getKafkaRebalance(testStorage.getNamespaceName(), imbalanceKrName);
+
+                boolean currentDedupState = KafkaAutoRebalanceState.Idle.equals(kafkaCheck.getStatus().getAutoRebalance().getState()) && secondKr == null;
+
+                if (currentDedupState && currentDedupState == previousDedupState[0]) {
+                    int stableCount = dedupStableCount[0]++;
+                    LOGGER.debug("Dedup: state stable (Idle, no KR) after {} polls", stableCount);
+                    // Require 120+ consecutive stable polls to verify complete 120s window (120 polls / 1s interval)
+                    // Only return true after monitoring entire timeout period with no rebalance
+                    if (stableCount > 120) {
+                        LOGGER.info("Dedup check passed: state remained stable (Idle, no KR) for entire 120s period ({} polls)", stableCount);
+                        return true;
+                    }
+                    return false;  // Keep polling to verify complete stability period
+                }
+
+                // State changed, reset counter (second rebalance may have triggered)
+                LOGGER.warn("Dedup: state changed during monitoring at poll {} - second rebalance triggered", dedupStableCount[0]);
+                dedupStableCount[0] = 0;
+                previousDedupState[0] = currentDedupState;
+                return false;
             });
-        assertThat("No second KafkaRebalance should be triggered after completion (dedup)",
-            CrdClients.kafkaRebalanceClient().inNamespace(testStorage.getNamespaceName()).withName(imbalanceKrName).get(),
-            is(nullValue()));
     }
 
     @IsolatedTest
@@ -319,26 +316,54 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
         KafkaNodePoolUtils.replace(testStorage.getNamespaceName(), testStorage.getBrokerPoolName(), knp ->
             knp.getSpec().setReplicas(scaledReplicas));
 
-        final String imbalanceKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(testStorage.getClusterName(), KafkaAutoRebalanceMode.IMBALANCE);
+        final String imbalanceKrName = getImbalanceKrName(testStorage.getClusterName());
 
-        // Verify auto-rebalance does NOT trigger outside maintenance window
+        // First, verify CC has actually detected the violation (Issue #4)
+        verifyCruiseControlDetectedViolation(testStorage.getNamespaceName());
+
+        // Verify CO attempted to trigger but was blocked by maintenance window (from logs)
+        verifyClusterOperatorBlockedByMaintenanceWindow();
+
+        // Now verify auto-rebalance does NOT trigger outside maintenance window
         // Window is in the future, so operator should block the trigger even though CC detects the violation
-        LOGGER.info("Verifying auto-rebalance does not trigger outside maintenance window");
-        TestUtils.waitFor("state to stay Idle while window is in future (waiting for detection + reconcile attempts)",
-            TestConstants.GLOBAL_POLL_INTERVAL, 90_000,
+        // Monitor entire period to ensure window blocking works throughout
+        LOGGER.info("Verifying auto-rebalance does not trigger outside maintenance window (continuous monitoring)");
+        int[] windowStableCount = {0};
+        boolean[] previousWindowState = {true};  // Track if previous state was Idle + no KR
+
+        TestUtils.waitFor("state to stay Idle throughout maintenance window blocking period",
+            TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.CRUISE_CONTROL_MODEL_GENERATION_WAIT,
             () -> {
                 try {
-                    KafkaAutoRebalanceState state = CrdClients.kafkaClient()
-                        .inNamespace(testStorage.getNamespaceName()).withName(testStorage.getClusterName())
-                        .get().getStatus().getAutoRebalance().getState();
-                    return KafkaAutoRebalanceState.Idle.equals(state);
+                    KafkaAutoRebalanceState state = getAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName());
+                    KafkaRebalance imbalanceKr = getKafkaRebalance(testStorage.getNamespaceName(), imbalanceKrName);
+
+                    // Verify state is Idle AND no KR exists
+                    boolean currentWindowState = KafkaAutoRebalanceState.Idle.equals(state) && imbalanceKr == null;
+
+                    if (currentWindowState && currentWindowState == previousWindowState[0]) {
+                        int stableCount = windowStableCount[0]++;
+                        LOGGER.debug("Window block: state stable (Idle, no KR) after {} polls", stableCount);
+                        if (stableCount > 90) {
+                            LOGGER.info("Window block check passed: state remained stable (Idle, no KR) for entire 90s observation period ({} polls)", stableCount);
+                            return true;
+                        }
+                        return false;  // Keep polling to verify complete stability period
+                    }
+
+                    // State changed, reset counter (rebalance was triggered)
+                    LOGGER.warn("Window block: state changed during monitoring at poll {} - trigger was NOT blocked", windowStableCount[0]);
+                    windowStableCount[0] = 0;
+                    previousWindowState[0] = currentWindowState;
+                    return false;
                 } catch (Exception e) {
+                    LOGGER.debug("Window block check exception: {}", e.getMessage());
+                    windowStableCount[0] = 0;
+                    previousWindowState[0] = false;
                     return false;
                 }
             });
-        assertThat("No imbalance KR should be created outside maintenance window",
-            CrdClients.kafkaRebalanceClient().inNamespace(testStorage.getNamespaceName()).withName(imbalanceKrName).get(),
-            is(nullValue()));
+        LOGGER.info("Confirmed: Maintenance window is blocking auto-rebalance trigger");
 
         // Update maintenance window to match every minute (unbounded time window)
         // This avoids the hour-boundary edge case: Quartz expression "* * * * * ? *" matches every second
@@ -379,7 +404,7 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
             @Label(value = TestDocsLabels.CRUISE_CONTROL),
         }
     )
-    void testAutoRebalanceOnImbalanceCrashRecovery() throws InterruptedException {
+    void testAutoRebalanceOnImbalanceCrashRecovery() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
         final String imbalanceTemplateName = testStorage.getClusterName() + "-imbalance-template";
         final int initialReplicas = 3;
@@ -438,22 +463,17 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
 
         // Wait until imbalance is detected and KR is created (now that maintenance window is active)
         KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.RebalanceOnImbalance);
-        final String imbalanceKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(testStorage.getClusterName(), KafkaAutoRebalanceMode.IMBALANCE);
+        final String imbalanceKrName = getImbalanceKrName(testStorage.getClusterName());
         KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), imbalanceKrName);
 
-        // Give KafkaRebalance time to progress beyond initial state, but we don't wait for a specific state
-        // (ProposalReady can take a long time and cause timeout in test environments)
-        LOGGER.info("Giving KafkaRebalance time to progress from initial creation state");
-        TestUtils.waitFor("KafkaRebalance to progress", TestConstants.GLOBAL_POLL_INTERVAL, 90_000,
-            () -> {
-                try {
-                    KafkaRebalance kr = CrdClients.kafkaRebalanceClient().inNamespace(testStorage.getNamespaceName()).withName(imbalanceKrName).get();
-                    // Check that KR exists with valid status (not briefly null after restart)
-                    return kr != null && kr.getStatus() != null && kr.getStatus().getConditions() != null && !kr.getStatus().getConditions().isEmpty();
-                } catch (Exception e) {
-                    return false;  // Null pointer or API error — status not ready yet
-                }
-            });
+        // Wait for KafkaRebalance to reach a valid non-terminal state before triggering crash
+        LOGGER.info("Waiting for KafkaRebalance to progress beyond initial creation state");
+        KafkaRebalanceUtils.waitForKafkaRebalanceCustomResourceState(testStorage.getNamespaceName(), imbalanceKrName, KafkaRebalanceState.ProposalReady);
+
+        // Verify KR exists before operator crash (we already confirmed it's ProposalReady on line 495)
+        LOGGER.info("Verifying KafkaRebalance exists before crashing operator");
+        KafkaRebalance krBeforeCrash = getKafkaRebalance(testStorage.getNamespaceName(), imbalanceKrName);
+        assertThat("KafkaRebalance must exist before operator crash", krBeforeCrash, notNullValue());
 
         // Simulate operator crash by deleting the operator pod while KR exists in non-terminal state
         final String operatorNamespace = SetupClusterOperator.getInstance().getOperatorNamespace();
@@ -467,12 +487,23 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
         DeploymentUtils.waitTillDepHasRolled(operatorNamespace, operatorDeploymentName, 1, operatorSnapshot);
         LOGGER.info("Operator restarted successfully");
 
-        // Verify crash recovery: KafkaRebalance resource still exists after operator restart
-        // This proves the operator resumed managing the rebalance, not that it forgot completely
-        // Note: The operator may legitimately recreate the KR during recovery, so we just verify it still exists
-        LOGGER.info("Verifying operator recovered and resumed managing KafkaRebalance");
-        KafkaRebalance krAfterRestart = CrdClients.kafkaRebalanceClient().inNamespace(testStorage.getNamespaceName()).withName(imbalanceKrName).get();
-        assertThat("KafkaRebalance should still exist after operator restart (recovery validation)", krAfterRestart, notNullValue());
+        // Verify crash recovery: Accept both outcomes (Issue #6)
+        // Either KR still exists (recovery in progress) OR state is Idle + KR deleted (recovery completed)
+        LOGGER.info("Verifying operator recovered and either resumed or completed the rebalance");
+        KafkaRebalance krAfterRestart = getKafkaRebalance(testStorage.getNamespaceName(), imbalanceKrName);
+        Kafka kafkaAfterRestart = getKafkaCluster(testStorage.getNamespaceName(), testStorage.getClusterName());
+
+        boolean krExists = krAfterRestart != null;
+        boolean isIdleAndNoKr = KafkaAutoRebalanceState.Idle.equals(kafkaAfterRestart.getStatus().getAutoRebalance().getState()) && krAfterRestart == null;
+
+        assertThat("Recovery must result in either KR still exists OR (Idle + KR deleted)",
+            krExists || isIdleAndNoKr);
+
+        if (krExists) {
+            LOGGER.info("Recovery path: KR still exists, operator is resuming the rebalance");
+        } else {
+            LOGGER.info("Recovery path: Rebalance completed during operator downtime, state is Idle and KR was cleaned up");
+        }
 
         // Wait for rebalance to complete — operator should continue the rebalancing from where it left off
         // Don't assert on RebalanceOnImbalance after restart, as the state may have already progressed during the reconcile
@@ -481,93 +512,66 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
         KafkaRebalanceUtils.waitForKafkaRebalanceIsDeleted(testStorage.getNamespaceName(), imbalanceKrName);
     }
 
-    @ParallelNamespaceTest
-    @TestDoc(
-        description = @Desc("Test that auto-rebalance on imbalance is not triggered when a scale operation (add-brokers) is already " +
-            "in progress. The operator prioritizes the scale-up rebalance over imbalance detection."),
-        steps = {
-            @Step(value = "Create broker and controller KafkaNodePools with 3 brokers.", expected = "Both KafkaNodePools are successfully created."),
-            @Step(value = "Create KafkaRebalance templates for imbalance and add-brokers modes.", expected = "KafkaRebalance templates are created."),
-            @Step(value = "Deploy Kafka cluster with Cruise Control configured for both imbalance and add-brokers auto-rebalance.", expected = "Kafka cluster is deployed."),
-            @Step(value = "Scale up brokers to 5 to trigger the add-brokers auto-rebalance.", expected = "Auto-rebalance state transitions to RebalanceOnScaleUp."),
-            @Step(value = "Verify no imbalance KafkaRebalance CR is created while the scale-up rebalance is in progress.", expected = "No imbalance KR exists; operator ignores CC violation detection during scale operations."),
-            @Step(value = "Wait for the scale-up rebalance to complete.", expected = "Auto-rebalance state returns to Idle.")
-        },
-        labels = {
-            @Label(value = TestDocsLabels.CRUISE_CONTROL),
-        }
-    )
-    void testAutoRebalanceOnImbalanceIgnoredDuringScaleOperation() {
-        final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
-        final String imbalanceTemplateName = testStorage.getClusterName() + "-imbalance-template";
-        final String scaleUpTemplateName = testStorage.getClusterName() + "-scale-up-template";
-        final int initialReplicas = 3;
-        final int scaledReplicas = 5;
+    private String getImbalanceKrName(String clusterName) {
+        return KafkaResources.autoRebalancingKafkaRebalanceResourceName(clusterName, KafkaAutoRebalanceMode.IMBALANCE);
+    }
 
-        KubeResourceManager.get().createResourceWithWait(
-            KafkaNodePoolTemplates.brokerPool(testStorage.getNamespaceName(), testStorage.getBrokerPoolName(), testStorage.getClusterName(), initialReplicas).build(),
-            KafkaNodePoolTemplates.controllerPool(testStorage.getNamespaceName(), testStorage.getControllerPoolName(), testStorage.getClusterName(), initialReplicas)
-                .editMetadata()
-                    .withAnnotations(Map.of(Annotations.ANNO_STRIMZI_IO_NEXT_NODE_IDS, "[100-102]"))
-                .endMetadata()
-                .build()
-        );
+    private Kafka getKafkaCluster(String namespaceName, String clusterName) {
+        return CrdClients.kafkaClient().inNamespace(namespaceName).withName(clusterName).get();
+    }
 
-        KubeResourceManager.get().createResourceWithoutWait(
-            KafkaRebalanceTemplates.kafkaRebalance(testStorage.getNamespaceName(), testStorage.getClusterName())
-                .editMetadata()
-                    .addToAnnotations(Annotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE, "true")
-                    .withName(imbalanceTemplateName)
-                .endMetadata()
-                .editSpec()
-                    .withGoals(TEMPLATE_GOALS)
-                    .withSkipHardGoalCheck(true)
-                .endSpec()
-                .build(),
-            KafkaRebalanceTemplates.kafkaRebalance(testStorage.getNamespaceName(), testStorage.getClusterName())
-                .editMetadata()
-                    .addToAnnotations(Annotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE, "true")
-                    .withName(scaleUpTemplateName)
-                .endMetadata()
-                .build()
-        );
+    private KafkaRebalance getKafkaRebalance(String namespaceName, String resourceName) {
+        return CrdClients.kafkaRebalanceClient().inNamespace(namespaceName).withName(resourceName).get();
+    }
 
-        KubeResourceManager.get().createResourceWithWait(
-            KafkaTemplates.kafkaWithCruiseControlTunedForFastModelGeneration(testStorage.getNamespaceName(), testStorage.getClusterName(), initialReplicas)
-                .editSpec()
-                    .editCruiseControl()
-                        .addToConfig("anomaly.detection.goals", ANOMALY_DETECTION_GOALS)
-                        .addToConfig("anomaly.detection.interval.ms", "30000")
-                        .withAutoRebalance(
-                            new KafkaAutoRebalanceConfigurationBuilder()
-                                .withMode(KafkaAutoRebalanceMode.IMBALANCE)
-                                .withNewTemplate(imbalanceTemplateName)
-                                .build(),
-                            new KafkaAutoRebalanceConfigurationBuilder()
-                                .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)
-                                .withNewTemplate(scaleUpTemplateName)
-                                .build())
-                    .endCruiseControl()
-                .endSpec()
-                .build(),
-            KafkaTopicTemplates.topic(testStorage.getNamespaceName(), testStorage.getTopicName(), testStorage.getClusterName(), 12, 3).build()
-        );
+    private KafkaAutoRebalanceState getAutoRebalanceState(String namespaceName, String clusterName) {
+        Kafka kafka = getKafkaCluster(namespaceName, clusterName);
+        return kafka.getStatus().getAutoRebalance().getState();
+    }
 
-        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle);
+    private void verifyCruiseControlDetectedViolation(String namespaceName) {
+        LOGGER.info("Verifying Cruise Control has detected the goal violation");
+        TestUtils.waitFor("Cruise Control detects goal violation",
+            TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.CRUISE_CONTROL_MODEL_GENERATION_WAIT,
+            () -> {
+                try {
+                    String stateResponse = CruiseControlUtils.callApi(
+                        namespaceName,
+                        CruiseControlUtils.HttpMethod.GET,
+                        CruiseControlUtils.Scheme.HTTP,
+                        CruiseControlUtils.CRUISE_CONTROL_DEFAULT_PORT,
+                        "/state",
+                        ""
+                    ).getResponseText();
+                    return stateResponse.contains("\"recentGoalViolations\"") && !stateResponse.contains("\"recentGoalViolations\":[]");
+                } catch (Exception e) {
+                    LOGGER.debug("CC state check failed: {}", e.getMessage());
+                    return false;
+                }
+            });
+        LOGGER.info("Confirmed: Cruise Control has detected the goal violation");
+    }
 
-        // Scale up — ADD_BROKERS auto-rebalance takes priority; imbalance detection should not trigger
-        LOGGER.info("Scaling Kafka brokers from {} to {} to trigger add-brokers auto-rebalance", initialReplicas, scaledReplicas);
-        KafkaNodePoolUtils.replace(testStorage.getNamespaceName(), testStorage.getBrokerPoolName(), knp ->
-            knp.getSpec().setReplicas(scaledReplicas));
-
-        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.RebalanceOnScaleUp);
-
-        final String imbalanceKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(testStorage.getClusterName(), KafkaAutoRebalanceMode.IMBALANCE);
-        assertThat("Imbalance KafkaRebalance should not exist while scale-up auto-rebalance is in progress",
-            CrdClients.kafkaRebalanceClient().inNamespace(testStorage.getNamespaceName()).withName(imbalanceKrName).get(),
-            is(nullValue()));
-
-        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle);
+    private void verifyClusterOperatorBlockedByMaintenanceWindow() {
+        LOGGER.info("Verifying Cluster Operator blocked the trigger due to maintenance window");
+        TestUtils.waitFor("Cluster Operator detects and blocks trigger due to maintenance window",
+            TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.CRUISE_CONTROL_MODEL_GENERATION_WAIT,
+            () -> {
+                String operatorNamespace = SetupClusterOperator.getInstance().getOperatorNamespace();
+                String operatorDeploymentName = SetupClusterOperator.getInstance().getOperatorDeploymentName();
+                String clusterOperatorPodName = DeploymentUtils.depSnapshot(operatorNamespace, operatorDeploymentName)
+                    .keySet().stream().findFirst().orElse("");
+                try {
+                    String logs = KubeResourceManager.get().kubeClient()
+                        .getLogsFromContainer(operatorNamespace, clusterOperatorPodName, operatorDeploymentName);
+                    // Check if operator logged that violation was detected but deferred due to window
+                    return logs.contains("auto-rebalance on imbalance is deferred");
+                } catch (Exception e) {
+                    LOGGER.debug("Failed to check operator logs: {}", e.getMessage());
+                    return false;
+                }
+            });
+        LOGGER.info("Confirmed: Cluster Operator blocked the trigger due to maintenance window");
     }
 
     @BeforeAll

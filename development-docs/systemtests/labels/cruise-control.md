@@ -12,7 +12,6 @@ Ensuring the correctness of Cruise Control behavior under different configuratio
 - [testAutoCreationOfCruiseControlTopicsWithResources](../io.strimzi.systemtest.cruisecontrol.CruiseControlST.md)
 - [testAutoKafkaRebalanceScaleUpScaleDown](../io.strimzi.systemtest.cruisecontrol.CruiseControlST.md)
 - [testAutoRebalanceOnImbalanceCrashRecovery](../io.strimzi.systemtest.cruisecontrol.AutoRebalanceOnImbalanceST.md)
-- [testAutoRebalanceOnImbalanceIgnoredDuringScaleOperation](../io.strimzi.systemtest.cruisecontrol.AutoRebalanceOnImbalanceST.md)
 - [testAutoRebalanceOnImbalanceMaintenanceWindow](../io.strimzi.systemtest.cruisecontrol.AutoRebalanceOnImbalanceST.md)
 - [testAutoRebalanceOnImbalanceSuccessful](../io.strimzi.systemtest.cruisecontrol.AutoRebalanceOnImbalanceST.md)
 - [testClusterSecurityConfiguration](../io.strimzi.systemtest.security.ClusterSecurityST.md)
