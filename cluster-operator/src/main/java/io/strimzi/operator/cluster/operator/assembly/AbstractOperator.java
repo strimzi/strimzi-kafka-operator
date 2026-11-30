@@ -34,11 +34,8 @@ import io.vertx.core.shareddata.Lock;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
@@ -78,8 +75,6 @@ public abstract class AbstractOperator<
     private final LabelSelector selector;
 
     protected final OperatorMetricsHolder metrics;
-
-    private final Map<String, AtomicInteger> resourcesStateCounter = new ConcurrentHashMap<>(1);
 
     /**
      * Constructs the AbstractOperator. This constructor is used to construct the AbstractOperator using the
