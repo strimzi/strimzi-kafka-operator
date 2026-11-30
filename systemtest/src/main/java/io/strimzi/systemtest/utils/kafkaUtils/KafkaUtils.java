@@ -573,19 +573,29 @@ public class KafkaUtils {
             () -> {
                 final Kafka kafka = kafkaClient().inNamespace(namespaceName).withName(clusterName).get();
                 if (kafka == null || kafka.getStatus() == null || kafka.getStatus().getAutoRebalance() == null) {
+                    LOGGER.debug("Kafka cluster {}/{} not ready yet (null status or autoRebalance)", namespaceName, clusterName);
                     return false;
                 }
 
                 final List<KafkaAutoRebalanceStatusBrokers> autoRebalanceModeBrokersList = kafka.getStatus().getAutoRebalance().getModes();
                 if (autoRebalanceModeBrokersList == null) {
+                    LOGGER.debug("Kafka cluster {}/{} has no auto-rebalance modes configured yet", namespaceName, clusterName);
                     return false;
                 }
 
-                return autoRebalanceModeBrokersList.stream()
+                boolean found = autoRebalanceModeBrokersList.stream()
                     .anyMatch(modeBrokers -> modeBrokers.getMode().equals(expectedKafkaAutoRebalanceMode)
                         && (scalingBrokers == null || modeBrokers.getBrokers().equals(scalingBrokers)));
+
+                if (found) {
+                    LOGGER.info("Found expected auto-rebalance mode '{}' in {}", expectedKafkaAutoRebalanceMode, description);
+                } else {
+                    LOGGER.debug("Current modes in Kafka {}/{}: {}", namespaceName, clusterName, autoRebalanceModeBrokersList);
+                }
+                return found;
             }
         );
+        LOGGER.info("Successfully reached expected auto-rebalance mode '{}'", expectedKafkaAutoRebalanceMode);
     }
 
     /**
@@ -608,9 +618,7 @@ public class KafkaUtils {
      * @param clusterName                       The name of the Kafka cluster.
      * @param expectedKafkaAutoRebalanceMode    The expected {@link KafkaAutoRebalanceMode} that the Kafka cluster should reach.
      * @param scalingBrokers                    A list of expected broker IDs that the Kafka cluster should have in AutoRebalance state.
-     * @deprecated Use {@link #waitUntilKafkaHasExpectedAutoRebalanceMode(String, String, KafkaAutoRebalanceMode, List)} instead.
      */
-    @Deprecated(since = "latest", forRemoval = true)
     public static void waitUntilKafkaHasExpectedAutoRebalanceModeAndBrokers(final String namespaceName,
                                                                             final String clusterName,
                                                                             final KafkaAutoRebalanceMode expectedKafkaAutoRebalanceMode,
