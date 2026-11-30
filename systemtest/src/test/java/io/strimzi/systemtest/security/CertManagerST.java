@@ -116,8 +116,8 @@ public class CertManagerST extends AbstractST {
                   expected = "cert-manager Secrets exist, their certificates match the Strimzi Secrets, and the issuer DNs match the CA subject DN."),
             @Step(value = "Edit the Kafka CR to change validityDays on clusterCa, causing cert-manager to re-issue broker certificates.",
                   expected = "Kafka CR is accepted by the API server."),
-            @Step(value = "Wait for all broker pods to roll and become ready.",
-                  expected = "All broker pods have a new UID after the rolling update."),
+            @Step(value = "Wait for all controller, broker and entity operator pods to roll and become ready.",
+                  expected = "All pods have a new UID after the rolling update."),
             @Step(value = "Verify that broker certificate is updated.",
                     expected = "Broker certificate does not match the certificate captured before renewal"),
             @Step(value = "Produce and consume messages over TLS using a KafkaUser after renewal.",
@@ -267,8 +267,10 @@ public class CertManagerST extends AbstractST {
             .inNamespace(testStorage.getNamespaceName())
             .withName(brokerCmSecretName).get().getData().get("tls.crt");
 
+        final Map<String, String> controllerPodSnapshot = PodUtils.podSnapshot(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector());
         final Map<String, String> brokerPodsSnapshot = PodUtils.podSnapshot(
-            testStorage.getNamespaceName(), testStorage.getBrokerSelector());
+                testStorage.getNamespaceName(), testStorage.getBrokerSelector());
         final Map<String, String> eoPodSnapshot = PodUtils.podSnapshot(
                 testStorage.getNamespaceName(), testStorage.getEoSelector());
 
@@ -285,6 +287,10 @@ public class CertManagerST extends AbstractST {
                 .endSpec()
                 .build());
 
+        LOGGER.info("Waiting for controller pod to roll after validityDays change");
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector(), 1, controllerPodSnapshot);
+
         LOGGER.info("Waiting for broker pods to roll after validityDays change");
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
             testStorage.getNamespaceName(), testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
@@ -299,7 +305,7 @@ public class CertManagerST extends AbstractST {
         assertThat("End-entity certificate must be re-issued after validityDays change",
             brokerCertAfterRenewal, is(not(brokerCertBeforeRenewal)));
 
-        LOGGER.info("Broker rolling update completed — end-entity cert was re-issued, verifying cluster is functional");
+        LOGGER.info("Rolling update completed — broker end-entity cert was re-issued, verifying cluster is functional");
 
         // Produce and consume messages over TLS
         KafkaProducerConsumer renewalProducerConsumer =
@@ -344,8 +350,8 @@ public class CertManagerST extends AbstractST {
                         expected = "CA Secret and ClusterIssuer are present in the cert-manager namespace."),
                 @Step(value = "Create the cert-manager CA cert Secret and edit the Kafka CR to switch cluster CA to cert-manager.",
                       expected = "Kafka CR is updated."),
-                @Step(value = "Wait for broker pods to roll twice (trust new CA, then re-issue certs).",
-                      expected = "All broker pods have new UIDs after both rolling updates."),
+                @Step(value = "Wait for controller, broker and entity operator pods to roll twice (trust new CA, then re-issue certs).",
+                      expected = "All pods have new UIDs after both rolling updates."),
                 @Step(value = "Wait for CO cert to be reissued with the new cert-manager CA.",
                       expected = "CO cert secret generation matches cluster CA cert generation."),
                 @Step(value = "Verify broker certificates are signed by the cert-manager CA.",
@@ -384,6 +390,8 @@ public class CertManagerST extends AbstractST {
         SetupCertManager.createIssuerAndCaSecret(testStorage.getClusterName());
         final String certManagerCaCertSubjectDn = createOrUpdateUserProvidedCaCertSecret(testStorage.getNamespaceName(), testStorage.getClusterName());
 
+        Map<String, String> controllerPodSnapshot = PodUtils.podSnapshot(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector());
         Map<String, String> brokerPodsSnapshot = PodUtils.podSnapshot(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector());
         Map<String, String> eoPodSnapshot = PodUtils.podSnapshot(
@@ -414,12 +422,16 @@ public class CertManagerST extends AbstractST {
                         .endSpec().build());
 
         LOGGER.info("Waiting for first round of rolling update (trust new cert-manager CA)");
+        controllerPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         brokerPodsSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         eoPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getEoSelector(), 1, eoPodSnapshot);
 
-        LOGGER.info("Waiting for second round of rolling update (broker certs re-issued by cert-manager)");
+        LOGGER.info("Waiting for second round of rolling update (end-entity certs re-issued by cert-manager)");
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
@@ -514,8 +526,8 @@ public class CertManagerST extends AbstractST {
                       expected = "Kafka cluster reaches ready state."),
                 @Step(value = "Pause reconciliation, replace cluster CA secrets with custom CA, edit Kafka CR, resume.",
                       expected = "Kafka CR and secrets are updated atomically."),
-                @Step(value = "Wait for broker pods to roll twice (trust new CA, then re-issue certs).",
-                      expected = "All broker pods have new UIDs after both rolling updates."),
+                @Step(value = "Wait for controller, broker and entity operator pods to roll twice (trust new CA, then re-issue certs).",
+                      expected = "All pods have new UIDs after both rolling updates."),
                 @Step(value = "Verify broker certificates are signed by the custom CA.",
                       expected = "Broker certificate issuer DN matches custom CA subject DN."),
                 @Step(value = "Produce and consume messages over TLS after switching to custom CA.",
@@ -524,8 +536,8 @@ public class CertManagerST extends AbstractST {
                       expected = "CO cert secret generation matches cluster CA cert generation."),
                 @Step(value = "Edit the Kafka CR to switch cluster CA back to cert-manager.",
                       expected = "Kafka CR is updated."),
-                @Step(value = "Wait for broker pods to roll twice (trust new CA, then re-issue certs).",
-                      expected = "All broker pods have new UIDs after both rolling updates."),
+                @Step(value = "Wait for controller, broker and entity operator pods to roll twice (trust new CA, then re-issue certs).",
+                      expected = "All pods have new UIDs after both rolling updates."),
                 @Step(value = "Verify broker certificates are signed by the cert-manager CA.",
                       expected = "Broker certificate issuer DN matches cert-manager CA subject DN."),
                 @Step(value = "Produce and consume messages over TLS after switching back to cert-manager.",
@@ -612,6 +624,8 @@ public class CertManagerST extends AbstractST {
         SystemTestCertBundle.patchSecretAndIncreaseGeneration(clusterCaCertSecret, testStorage, Ca.ANNO_STRIMZI_IO_CA_CERT_GENERATION);
         SystemTestCertBundle.patchSecretAndIncreaseGeneration(clusterCaKeySecret, testStorage, Ca.ANNO_STRIMZI_IO_CA_KEY_GENERATION);
 
+        Map<String, String> controllerPodSnapshot = PodUtils.podSnapshot(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector());
         Map<String, String> brokerPodsSnapshot = PodUtils.podSnapshot(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector());
         Map<String, String> eoPodSnapshot = PodUtils.podSnapshot(
@@ -632,12 +646,16 @@ public class CertManagerST extends AbstractST {
                 Annotations.ANNO_STRIMZI_IO_PAUSE_RECONCILIATION);
 
         LOGGER.info("Waiting for first round of rolling update (trust new custom CA)");
+        controllerPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         brokerPodsSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         eoPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getEoSelector(), 1, eoPodSnapshot);
 
-        LOGGER.info("Waiting for second round of rolling update (broker certs re-issued by custom CA)");
+        LOGGER.info("Waiting for second round of rolling update (end-entity certs re-issued by custom CA)");
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
@@ -712,6 +730,8 @@ public class CertManagerST extends AbstractST {
         // Switch from custom CA back to cert-manager
         LOGGER.info("Switching cluster CA from custom CA back to cert-manager");
 
+        controllerPodSnapshot = PodUtils.podSnapshot(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector());
         brokerPodsSnapshot = PodUtils.podSnapshot(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector());
         eoPodSnapshot = PodUtils.podSnapshot(
@@ -740,12 +760,16 @@ public class CertManagerST extends AbstractST {
                         .endSpec().build());
 
         LOGGER.info("Waiting for first round of rolling update (trust cert-manager CA again)");
+        controllerPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         brokerPodsSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         eoPodSnapshot =  RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getEoSelector(), 1, eoPodSnapshot);
 
-        LOGGER.info("Waiting for second round of rolling update (broker certs re-issued by cert-manager)");
+        LOGGER.info("Waiting for second round of rolling update (end-entity certs re-issued by cert-manager)");
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                testStorage.getNamespaceName(), testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
@@ -816,7 +840,7 @@ public class CertManagerST extends AbstractST {
             @Step(value = "Trigger end-entity cert reissue by deleting -cm secrets.",
                   expected = "cert-manager recreates -cm secrets signed by the new CA."),
             @Step(value = "Verify that no rolling restart happens before updating the user-provided CA cert Secret.",
-                  expected = "Broker pods remain stable."),
+                  expected = "Controller, broker and entity operator pods remain stable."),
             @Step(value = "Update the user-provided CA cert Secret with the new CA certificate.",
                   expected = "Cluster Operator detects the new CA and initiates rolling restarts."),
             @Step(value = "Wait for 3 rolling restarts and verify generation annotations after each.",
@@ -830,7 +854,7 @@ public class CertManagerST extends AbstractST {
             @Step(value = "Wait for 2 rolling restarts and verify generation annotations after each.",
                   expected = "ca-key-generation incremented on pods after the first roll, ca-cert-generation incremented on only pods but not on secrets after the second roll"),
             @Step(value = "Verify that cluster is healthy and no further restarts happen after key replacement and not reissuing end-entity certificates",
-                  expected = "Broker pods remain stable."),
+                  expected = "Controller, broker and entity operator pods remain stable."),
             @Step(value = "Trigger end-entity cert reissue by deleting -cm secrets.",
                   expected = "cert-manager recreates -cm secrets signed by the new CA."),
             @Step(value = "Wait for the final rolling restart and verify generation annotations on Secrets.",
@@ -888,6 +912,7 @@ public class CertManagerST extends AbstractST {
         LOGGER.info("Replacing CA key");
 
         final String oldCaCertWithOldKey = CertManagerUtils.getCaCertBase64(testStorage.getClusterName());
+        Map<String, String> controllerPodSnapshot = PodUtils.podSnapshot(namespace, testStorage.getControllerSelector());
         Map<String, String> brokerPodsSnapshot = PodUtils.podSnapshot(namespace, testStorage.getBrokerSelector());
         Map<String, String> eoPodSnapshot = PodUtils.podSnapshot(namespace, testStorage.getEoSelector());
 
@@ -914,6 +939,7 @@ public class CertManagerST extends AbstractST {
 
         // No rolling restart should happen until the user-provided CA cert Secret is updated
         LOGGER.info("Verifying no rolling restart before updating user-provided CA cert Secret");
+        RollingUpdateUtils.waitForNoRollingUpdate(namespace, testStorage.getControllerSelector(), controllerPodSnapshot);
         RollingUpdateUtils.waitForNoRollingUpdate(namespace, testStorage.getBrokerSelector(), brokerPodsSnapshot);
         RollingUpdateUtils.waitForNoRollingUpdate(namespace, testStorage.getEoSelector(), eoPodSnapshot);
 
@@ -923,6 +949,8 @@ public class CertManagerST extends AbstractST {
 
         // Wait for 3 rolling restarts
         LOGGER.info("Waiting for the first rolling restart (trust update)");
+        controllerPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                namespace, testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         brokerPodsSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 namespace, testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         eoPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
@@ -946,6 +974,8 @@ public class CertManagerST extends AbstractST {
             brokerSecret.getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION), is("0"));
 
         LOGGER.info("Waiting for second round of rolling restart (cert re-issue)");
+        controllerPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                namespace, testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         brokerPodsSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 namespace, testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         eoPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
@@ -965,6 +995,8 @@ public class CertManagerST extends AbstractST {
             is("1"));
 
         LOGGER.info("Waiting for 3rd rolling restart (old CA certificate removal)");
+        controllerPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                namespace, testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         brokerPodsSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 namespace, testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         // entity operator is not rolled just for old CA certificate removal
@@ -1034,6 +1066,8 @@ public class CertManagerST extends AbstractST {
 
         // Wait for 2 rolling restarts
         LOGGER.info("Waiting for the first rolling restart (trust update)");
+        controllerPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                namespace, testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         brokerPodsSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 namespace, testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         eoPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
@@ -1052,6 +1086,8 @@ public class CertManagerST extends AbstractST {
                 is("2"));
 
         LOGGER.info("Waiting for second round of rolling restart (cluster-ca-cert-generation is incremented)");
+        controllerPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                namespace, testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         brokerPodsSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 namespace, testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         eoPodSnapshot = RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
@@ -1071,6 +1107,7 @@ public class CertManagerST extends AbstractST {
                 is("1"));
 
         LOGGER.info("Verifying cluster stability after CA key replacement without re-issuing end-entity certificates");
+        RollingUpdateUtils.waitForNoRollingUpdate(namespace, testStorage.getControllerSelector(), controllerPodSnapshot);
         RollingUpdateUtils.waitForNoRollingUpdate(namespace, testStorage.getBrokerSelector(), brokerPodsSnapshot);
         RollingUpdateUtils.waitForNoRollingUpdate(namespace, testStorage.getEoSelector(), eoPodSnapshot);
 
@@ -1083,9 +1120,11 @@ public class CertManagerST extends AbstractST {
 
         LOGGER.info("Waiting for 3rd rolling restart (cert reissue and old CA certificate removal)");
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                namespace, testStorage.getControllerSelector(), 1, controllerPodSnapshot);
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 namespace, testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
-                testStorage.getNamespaceName(), testStorage.getEoSelector(), 1, eoPodSnapshot);
+                namespace, testStorage.getEoSelector(), 1, eoPodSnapshot);
 
         brokerSecret = KubeResourceManager.get().kubeClient().getClient()
                 .secrets().inNamespace(namespace).withName(brokerPodName).get();
@@ -1223,6 +1262,7 @@ public class CertManagerST extends AbstractST {
         LOGGER.info("Renewing CA certificate with the same key");
 
         final String oldCaCertData = CertManagerUtils.getCaCertBase64(testStorage.getClusterName());
+        Map<String, String> controllerPodSnapshot = PodUtils.podSnapshot(namespace, testStorage.getControllerSelector());
         Map<String, String> brokerPodsSnapshot = PodUtils.podSnapshot(namespace, testStorage.getBrokerSelector());
         Map<String, String> eoPodSnapshot = PodUtils.podSnapshot(namespace, testStorage.getEoSelector());
 
@@ -1258,6 +1298,8 @@ public class CertManagerST extends AbstractST {
         createOrUpdateUserProvidedCaCertSecret(namespace, testStorage.getClusterName());
         // Wait for 1 rolling restart
         LOGGER.info("Waiting for single rolling restart after CA cert renewal");
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
+                namespace, testStorage.getControllerSelector(), 1, controllerPodSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 namespace, testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
