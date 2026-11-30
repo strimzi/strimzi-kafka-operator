@@ -498,6 +498,8 @@ public class KafkaAutoRebalancingReconciler {
             kafkaAutoRebalanceStatus.getModes().stream().filter(m -> m.getMode().equals(KafkaAutoRebalanceMode.ADD_BROKERS)).findFirst()
                     .ifPresent(m -> scalingUpAddedNodes.addAll(m.getBrokers()));
         }
+        // nodes which are being removed by scale down should not be rebalanced as added brokers.
+        scalingUpAddedNodes.removeAll(scalingDownBlockedNodes);
         return new ScalingNodes(scalingDownBlockedNodes, scalingUpAddedNodes);
     }
 
