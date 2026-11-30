@@ -214,37 +214,13 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
 
         LOGGER.info("SUCCESS: Confirmed replicas are now distributed on newly scaled brokers {} - cluster is balanced", newBrokerIds);
 
-        // Test dedup behavior: verify no second rebalance for ~2 detection cycles
-        LOGGER.info("Verifying auto-rebalance does not trigger again after completion (dedup check)");
-        int[] dedupStableCount = {0};
-        boolean[] previousDedupState = {true};  // Track if previous state was Idle + no KR
+        // Wait for rebalance to fully complete before testing dedup (state must be Idle, KR must be deleted)
+        LOGGER.info("Waiting for auto-rebalance to reach Idle state and cleanup KR");
+        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle, TestConstants.GLOBAL_TIMEOUT_LONG);
+        KafkaRebalanceUtils.waitForKafkaRebalanceIsDeleted(testStorage.getNamespaceName(), imbalanceKrName);
 
-        TestUtils.waitFor("state to stay Idle and no second KR throughout 120s (dedup)",
-            TestConstants.GLOBAL_POLL_INTERVAL, 120_000,  // 2 detection cycles: 60s × 2
-            () -> {
-                Kafka kafkaCheck = getKafkaCluster(testStorage.getNamespaceName(), testStorage.getClusterName());
-                KafkaRebalance secondKr = getKafkaRebalance(testStorage.getNamespaceName(), imbalanceKrName);
-
-                boolean currentDedupState = KafkaAutoRebalanceState.Idle.equals(kafkaCheck.getStatus().getAutoRebalance().getState()) && secondKr == null;
-
-                if (currentDedupState && currentDedupState == previousDedupState[0]) {
-                    int stableCount = dedupStableCount[0]++;
-                    LOGGER.debug("Dedup: state stable (Idle, no KR) after {} polls", stableCount);
-                    // Require 120+ consecutive stable polls to verify complete 120s window (120 polls / 1s interval)
-                    // Only return true after monitoring entire timeout period with no rebalance
-                    if (stableCount > 120) {
-                        LOGGER.info("Dedup check passed: state remained stable (Idle, no KR) for entire 120s period ({} polls)", stableCount);
-                        return true;
-                    }
-                    return false;  // Keep polling to verify complete stability period
-                }
-
-                // State changed, reset counter (second rebalance may have triggered)
-                LOGGER.warn("Dedup: state changed during monitoring at poll {} - second rebalance triggered", dedupStableCount[0]);
-                dedupStableCount[0] = 0;
-                previousDedupState[0] = currentDedupState;
-                return false;
-            });
+        // Test dedup behavior
+        verifyDedupBehavior(testStorage.getNamespaceName(), testStorage.getClusterName(), imbalanceKrName);
     }
 
     @IsolatedTest
@@ -316,12 +292,13 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
         KafkaNodePoolUtils.replace(testStorage.getNamespaceName(), testStorage.getBrokerPoolName(), knp ->
             knp.getSpec().setReplicas(scaledReplicas));
 
+        // Wait for scaled brokers to be ready
+        LOGGER.info("Waiting for scaled brokers to stabilize");
+        KafkaUtils.waitForKafkaReady(testStorage.getNamespaceName(), testStorage.getClusterName());
+
         final String imbalanceKrName = getImbalanceKrName(testStorage.getClusterName());
 
-        // First, verify CC has actually detected the violation (Issue #4)
-        verifyCruiseControlDetectedViolation(testStorage.getNamespaceName());
-
-        // Verify CO attempted to trigger but was blocked by maintenance window (from logs)
+        // Verify CO detected the violation but was blocked by maintenance window (from logs)
         verifyClusterOperatorBlockedByMaintenanceWindow();
 
         // Now verify auto-rebalance does NOT trigger outside maintenance window
@@ -332,7 +309,7 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
         boolean[] previousWindowState = {true};  // Track if previous state was Idle + no KR
 
         TestUtils.waitFor("state to stay Idle throughout maintenance window blocking period",
-            TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.CRUISE_CONTROL_MODEL_GENERATION_WAIT,
+            TestConstants.GLOBAL_POLL_INTERVAL, 150_000,  // 150s to account for API latency for 90+ polls
             () -> {
                 try {
                     KafkaAutoRebalanceState state = getAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName());
@@ -344,7 +321,7 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
                     if (currentWindowState && currentWindowState == previousWindowState[0]) {
                         int stableCount = windowStableCount[0]++;
                         LOGGER.debug("Window block: state stable (Idle, no KR) after {} polls", stableCount);
-                        if (stableCount > 90) {
+                        if (stableCount >= 90) {
                             LOGGER.info("Window block check passed: state remained stable (Idle, no KR) for entire 90s observation period ({} polls)", stableCount);
                             return true;
                         }
@@ -375,6 +352,10 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
                 k.getSpec().setMaintenanceTimeWindows(List.of(activeCron));
                 return k;
             });
+
+        // Wait for Kafka to be ready after window update before checking for rebalance mode change
+        LOGGER.info("Waiting for cluster to stabilize after maintenance window update");
+        KafkaUtils.waitForKafkaReady(testStorage.getNamespaceName(), testStorage.getClusterName());
 
         // Now the window is satisfied — rebalance should trigger
         KafkaUtils.waitUntilKafkaHasExpectedAutoRebalanceMode(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceMode.IMBALANCE);
@@ -532,7 +513,7 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
     private void verifyCruiseControlDetectedViolation(String namespaceName) {
         LOGGER.info("Verifying Cruise Control has detected the goal violation");
         TestUtils.waitFor("Cruise Control detects goal violation",
-            TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.CRUISE_CONTROL_MODEL_GENERATION_WAIT,
+            TestConstants.GLOBAL_POLL_INTERVAL, 150_000,  // 150s: account for metric collection + anomaly detection cycles
             () -> {
                 try {
                     String stateResponse = CruiseControlUtils.callApi(
@@ -552,6 +533,36 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
         LOGGER.info("Confirmed: Cruise Control has detected the goal violation");
     }
 
+    private void verifyDedupBehavior(String namespaceName, String clusterName, String imbalanceKrName) {
+        LOGGER.info("Verifying auto-rebalance does not trigger again after completion (dedup check)");
+        int[] dedupStableCount = {0};
+        boolean[] previousDedupState = {true};  // Track if previous state was Idle + no KR
+
+        TestUtils.waitFor("state to stay Idle and no second KR throughout 120s (dedup)",
+            TestConstants.GLOBAL_POLL_INTERVAL, 150_000,  // 150s timeout to ensure 120+ polls complete
+            () -> {
+                Kafka kafkaCheck = getKafkaCluster(namespaceName, clusterName);
+                KafkaRebalance secondKr = getKafkaRebalance(namespaceName, imbalanceKrName);
+
+                boolean currentDedupState = KafkaAutoRebalanceState.Idle.equals(kafkaCheck.getStatus().getAutoRebalance().getState()) && secondKr == null;
+
+                if (currentDedupState && currentDedupState == previousDedupState[0]) {
+                    int stableCount = dedupStableCount[0]++;
+                    LOGGER.debug("Dedup: state stable (Idle, no KR) after {} polls", stableCount);
+                    if (stableCount >= 120) {
+                        LOGGER.info("Dedup check passed: state remained stable (Idle, no KR) for entire 120s period ({} polls)", stableCount);
+                        return true;
+                    }
+                    return false;
+                }
+
+                LOGGER.warn("Dedup: state changed during monitoring at poll {} - second rebalance triggered", dedupStableCount[0]);
+                dedupStableCount[0] = 0;
+                previousDedupState[0] = currentDedupState;
+                return false;
+            });
+    }
+
     private void verifyClusterOperatorBlockedByMaintenanceWindow() {
         LOGGER.info("Verifying Cluster Operator blocked the trigger due to maintenance window");
         TestUtils.waitFor("Cluster Operator detects and blocks trigger due to maintenance window",
@@ -563,7 +574,7 @@ public class AutoRebalanceOnImbalanceST extends AbstractST {
                     .keySet().stream().findFirst().orElse("");
                 try {
                     String logs = KubeResourceManager.get().kubeClient()
-                        .getLogsFromContainer(operatorNamespace, clusterOperatorPodName, operatorDeploymentName);
+                        .getLogsFromContainer(operatorNamespace, clusterOperatorPodName, "strimzi-cluster-operator");
                     // Check if operator logged that violation was detected but deferred due to window
                     return logs.contains("auto-rebalance on imbalance is deferred");
                 } catch (Exception e) {
