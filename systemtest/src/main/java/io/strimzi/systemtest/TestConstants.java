@@ -35,9 +35,6 @@ public interface TestConstants {
 
     long GLOBAL_CRUISE_CONTROL_TIMEOUT = Duration.ofMinutes(5).toMillis();
     long CRUISE_CONTROL_TRAIN_MODEL_TIMEOUT = Duration.ofMinutes(8).toMillis();
-    // Wait for ~3 Cruise Control detection cycles (GLOBAL_POLL_INTERVAL_LONG = 30s detection interval)
-    // Dynamically calculated to adapt to different hardware/architecture specs
-    long CRUISE_CONTROL_MODEL_GENERATION_WAIT = GLOBAL_POLL_INTERVAL_LONG * 3;
 
     long OLM_UPGRADE_INSTALL_PLAN_TIMEOUT = Duration.ofMinutes(15).toMillis();
     long OLM_UPGRADE_INSTALL_PLAN_POLL = Duration.ofMinutes(1).toMillis();
