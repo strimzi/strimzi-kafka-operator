@@ -25,6 +25,7 @@ import io.strimzi.systemtest.resources.crd.KafkaComponents;
 import io.strimzi.systemtest.utils.kubeUtils.controllers.StrimziPodSetUtils;
 import io.strimzi.systemtest.utils.kubeUtils.objects.PodUtils;
 import io.strimzi.test.TestUtils;
+import io.strimzi.test.WaitException;
 import io.vertx.core.json.DecodeException;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -51,6 +52,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.StringTokenizer;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -647,5 +650,28 @@ public class StUtils {
                 return event.getInvolvedObject().getUid().equals(resourceUid);
             })
             .collect(Collectors.toList());
+    }
+
+    /**
+     * Verifies that a condition remains satisfied (true) for the specified duration.
+     * Polls the supplier at regular intervals and fails fast if the condition becomes false at any point.
+     * This is useful for checking stable state over time, such as ensuring no flapping or repeated triggers.
+     *
+     * @param message descriptive message for logging and error reporting
+     * @param durationMs duration in milliseconds for which the condition must remain true
+     * @param sup the boolean supplier that evaluates the condition
+     * @throws WaitException if the condition becomes false before the duration elapses
+     */
+    public static void waitUntilSupplierStaysSatisfied(String message, final long durationMs, final BooleanSupplier sup) {
+        LOGGER.info("Verifying that {} stays satisfied for {} ms", message, durationMs);
+        final long deadline = System.currentTimeMillis() + durationMs;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (!sup.getAsBoolean()) {
+                throw new WaitException("'" + message + "' stopped being satisfied "
+                        + (durationMs - (deadline - System.currentTimeMillis())) + " ms after the start");
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(TestConstants.GLOBAL_POLL_INTERVAL));
+        }
     }
 }
