@@ -90,7 +90,7 @@ public class KafkaRebalanceUtils {
      * @param desiredBrokerNodes    the set of brokers which are part of the cluster, used to drop the stored brokers which were removed
      */
     public static void updateKafkaAutoRebalanceStatus(KafkaStatus kafkaStatus, KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus, Set<Integer> kafkaAddedBrokerNodes, Set<Integer> desiredBrokerNodes) {
-        // we are going to save a consistent list of added notes (between the ones already in the status and the newly added ones)
+        // we are going to save a consistent list of added nodes (between the ones already in the status and the newly added ones)
         // into the KafkaStatus autorebalance field to be passed to the auto-rebalancing reconciler.
         // It's needed in case nodes are scaled up but reconciliation fails and on the next one the operator has to know where to rebalance
 
