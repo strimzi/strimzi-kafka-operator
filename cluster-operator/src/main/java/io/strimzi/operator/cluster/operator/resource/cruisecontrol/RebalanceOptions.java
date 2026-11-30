@@ -5,7 +5,6 @@
 package io.strimzi.operator.cluster.operator.resource.cruisecontrol;
 
 import io.strimzi.api.kafka.model.rebalance.RebalanceNode;
-import io.strimzi.operator.common.model.cruisecontrol.CruiseControlParameters;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,9 +54,6 @@ public class RebalanceOptions {
         public RebalanceOptionsBuilder() {
             nodes = null;
             config = new LinkedHashMap<>();
-            config.put(CruiseControlParameters.DRY_RUN.toString(), "true");
-            config.put(CruiseControlParameters.VERBOSE.toString(), "false");
-            config.put(CruiseControlParameters.SKIP_HARD_GOAL_CHECK.toString(), "false");
         }
 
         /**

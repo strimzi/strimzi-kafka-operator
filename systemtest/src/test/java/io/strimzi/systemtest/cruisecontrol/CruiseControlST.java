@@ -271,7 +271,7 @@ public class CruiseControlST extends AbstractST {
 
         // updating the KafkaRebalance resource by configuring replication throttle
         KafkaRebalanceUtils.replace(testStorage.getNamespaceName(), testStorage.getClusterName(),
-            kafkaRebalance -> kafkaRebalance.getSpec().getConfig().put(CruiseControlParameters.REPLICATION_THROTTLE.toString(), "100000"));
+            kafkaRebalance -> kafkaRebalance.getSpec().setConfig(Map.of(CruiseControlParameters.REPLICATION_THROTTLE.toString(), "100000")));
 
         // the resource moved to `ProposalReady` state
         KafkaRebalanceUtils.waitForKafkaRebalanceCustomResourceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaRebalanceState.ProposalReady);

@@ -79,6 +79,11 @@ public class CruiseControlClientTest {
                 .collect(Collectors.toList());
     }
 
+    private static RebalanceOptions.RebalanceOptionsBuilder defaultOptionsBuilder() {
+        return new RebalanceOptions.RebalanceOptionsBuilder()
+                .withConfigEntry(CruiseControlParameters.DRY_RUN.toString(), "true");
+    }
+
     private CruiseControlApi cruiseControlClientProvider() {
         return new CruiseControlApiImpl(HTTP_DEFAULT_IDLE_TIMEOUT_SECONDS, MockCruiseControl.CLUSTER_CA_CERT_SECRET, MockCruiseControl.CC_API_SECRET, API_AUTH_ENABLED, API_SSL_ENABLED);
     }
@@ -95,7 +100,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCRebalance()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder().build();
+        RebalanceOptions options = defaultOptionsBuilder().build();
         this.ccRebalance(0, options, CruiseControlEndpoints.REBALANCE, result -> {
             assertThat(result.getUserTaskId(), is(MockCruiseControl.REBALANCE_NO_GOALS_RESPONSE_UTID));
             assertThat(result.getJson(), hasKeys("summary", "goalSummary", "loadAfterOptimization"));
@@ -103,7 +108,7 @@ public class CruiseControlClientTest {
     }
     @Test
     public void testCCRebalanceVerbose()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder().withConfigEntry(CruiseControlParameters.VERBOSE.toString(), "true").build();
+        RebalanceOptions options = defaultOptionsBuilder().withConfigEntry(CruiseControlParameters.VERBOSE.toString(), "true").build();
         this.ccRebalanceVerbose(0, options, CruiseControlEndpoints.REBALANCE,
                 result -> {
                     assertThat(result.getUserTaskId(), is(MockCruiseControl.REBALANCE_NO_GOALS_VERBOSE_RESPONSE_UTID));
@@ -113,7 +118,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCRebalanceNotEnoughValidWindowsException()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder().build();
+        RebalanceOptions options = defaultOptionsBuilder().build();
         this.ccRebalanceNotEnoughValidWindowsException(options, CruiseControlEndpoints.REBALANCE,
                 result -> assertThat(result.isNotEnoughDataForProposal(), is(true))
         );
@@ -121,7 +126,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCRebalanceProposalNotReady()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder().build();
+        RebalanceOptions options = defaultOptionsBuilder().build();
         this.ccRebalanceProposalNotReady(1, options, CruiseControlEndpoints.REBALANCE,
                 result ->  assertThat(result.isProposalStillCalculating(), is(true))
         );
@@ -143,7 +148,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCAddBroker()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
         this.ccRebalance(0, options, CruiseControlEndpoints.ADD_BROKER,
@@ -155,7 +160,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCAddBrokerVerbose()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withConfigEntry("verbose", "true")
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
@@ -168,7 +173,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCAddBrokerNotEnoughValidWindowsException()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
         this.ccRebalanceNotEnoughValidWindowsException(options, CruiseControlEndpoints.ADD_BROKER,
@@ -178,7 +183,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCAddBrokerProposalNotReady()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
         this.ccRebalanceProposalNotReady(1, options, CruiseControlEndpoints.ADD_BROKER,
@@ -188,7 +193,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCAddBrokerDoesNotExist()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
         this.ccBrokerDoesNotExist(options, CruiseControlEndpoints.ADD_BROKER,
@@ -200,7 +205,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCRemoveBroker()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
         this.ccRebalance(0, options, CruiseControlEndpoints.REMOVE_BROKER,
@@ -217,7 +222,7 @@ public class CruiseControlClientTest {
                 .withVolumeIds(1, 2, 3)
                 .build();
 
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(List.of(node))
                 .build();
         this.ccRebalance(0, options, CruiseControlEndpoints.REMOVE_DISKS,
@@ -234,7 +239,7 @@ public class CruiseControlClientTest {
                 .withBrokerId(0)
                 .build();
 
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(List.of(node))
                 .build();
         this.ccRebalanceProposalNotReady(1, options, CruiseControlEndpoints.REMOVE_DISKS,
@@ -249,7 +254,7 @@ public class CruiseControlClientTest {
                 .withBrokerId(0)
                 .build();
 
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(List.of(node))
                 .build();
         this.ccRebalanceNotEnoughValidWindowsException(options, CruiseControlEndpoints.REMOVE_DISKS,
@@ -264,7 +269,7 @@ public class CruiseControlClientTest {
                 .withBrokerId(0)
                 .build();
 
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(List.of(node))
                 .build();
         this.ccBrokerDoesNotExist(options, CruiseControlEndpoints.REMOVE_DISKS,
@@ -276,7 +281,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCRemoveBrokerVerbose()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withConfigEntry("verbose", "true")
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
@@ -289,7 +294,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCRemoveBrokerNotEnoughValidWindowsException()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
         this.ccRebalanceNotEnoughValidWindowsException(options, CruiseControlEndpoints.REMOVE_BROKER,
@@ -299,7 +304,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCRemoveBrokerProposalNotReady()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
         this.ccRebalanceProposalNotReady(1, options, CruiseControlEndpoints.REMOVE_BROKER,
@@ -309,7 +314,7 @@ public class CruiseControlClientTest {
 
     @Test
     public void testCCRemoveBrokerDoesNotExist()  {
-        RebalanceOptions options = new RebalanceOptions.RebalanceOptionsBuilder()
+        RebalanceOptions options = defaultOptionsBuilder()
                 .withNodes(brokerNodes(List.of(3)))
                 .build();
         this.ccBrokerDoesNotExist(options, CruiseControlEndpoints.REMOVE_BROKER,
