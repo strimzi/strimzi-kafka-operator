@@ -242,7 +242,7 @@ class spawns as many threads as we specify in the `JUnit-platform.properties`.
 - Create KafkaTopic and KafkaUser resources during setup, not just before producing and consuming.
 - When a change rolls several components, wait for each one (brokers, controllers, Entity Operator, ...) before going on. Don't let a later timeout absorb the roll.
 - Wait for conditions with `TestUtils.waitFor` or the `*Utils.waitFor*` helpers. Never use fixed sleeps.
-- Check that the test passes when run in parallel (`-Djunit.jupiter.execution.parallel.enabled=true -Djunit.jupiter.execution.parallel.config.fixed.parallelism=4`), not only alone.
+- Run tests in parallel  with `-Djunit.jupiter.execution.parallel.enabled=true -Djunit.jupiter.execution.parallel.config.fixed.parallelism=4`, to make sure they can be run in parallel reliably.
 
 ## Cluster Operator log check
 
