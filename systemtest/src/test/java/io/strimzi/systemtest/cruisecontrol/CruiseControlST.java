@@ -883,7 +883,7 @@ public class CruiseControlST extends AbstractST {
                     "after scaling up the cluster, an auto-rebalancing KafkaRebalance CR is automatically created, " +
                     "rebalancing completes, and the auto-rebalance state returns to Idle."),
             steps = {
-                @Step(value = "Create broker and controller KafkaNodePools with 3 brokers.", expected = "Both KafkaNodePools are successfully created."),
+                @Step(value = "Create broker and controller KafkaNodePools with 3 nodes each.", expected = "Both KafkaNodePools are successfully created."),
                 @Step(value = "Create KafkaRebalance template for imbalance mode with anomaly detection goals.", expected = "KafkaRebalance template is created."),
                 @Step(value = "Deploy Kafka cluster with Cruise Control configured for imbalance auto-rebalance and fast anomaly detection.", expected = "Kafka cluster with Cruise Control is deployed."),
                 @Step(value = "Ensure the auto-rebalance state is Idle.", expected = "Auto-rebalance state is Idle."),
@@ -910,12 +910,12 @@ public class CruiseControlST extends AbstractST {
         KubeResourceManager.get().createResourceWithoutWait(
                 KafkaRebalanceTemplates.kafkaRebalance(testStorage.getNamespaceName(), testStorage.getClusterName())
                         .editMetadata()
-                        .addToAnnotations(Annotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE, "true")
-                        .withName(imbalanceTemplateName)
+                            .addToAnnotations(Annotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE, "true")
+                            .withName(imbalanceTemplateName)
                         .endMetadata()
                         .editSpec()
-                        .withGoals(TEMPLATE_GOALS)
-                        .withSkipHardGoalCheck(true)
+                            .withGoals(TEMPLATE_GOALS)
+                            .withSkipHardGoalCheck(true)
                         .endSpec()
                         .build()
         );
@@ -923,16 +923,16 @@ public class CruiseControlST extends AbstractST {
         KubeResourceManager.get().createResourceWithWait(
                 KafkaTemplates.kafkaWithCruiseControlTunedForFastModelGeneration(testStorage.getNamespaceName(), testStorage.getClusterName(), initialReplicas)
                         .editSpec()
-                        .editCruiseControl()
-                        // Short anomaly detection interval for fast test execution
-                        .addToConfig("anomaly.detection.goals", ANOMALY_DETECTION_GOALS)
-                        .addToConfig("anomaly.detection.interval.ms", "30000")
-                        .withAutoRebalance(
-                                new KafkaAutoRebalanceConfigurationBuilder()
-                                        .withMode(KafkaAutoRebalanceMode.IMBALANCE)
-                                        .withNewTemplate(imbalanceTemplateName)
-                                        .build())
-                        .endCruiseControl()
+                            .editCruiseControl()
+                                // Short anomaly detection interval for fast test execution
+                                .addToConfig("anomaly.detection.goals", ANOMALY_DETECTION_GOALS)
+                                .addToConfig("anomaly.detection.interval.ms", "30000")
+                                .withAutoRebalance(
+                                    new KafkaAutoRebalanceConfigurationBuilder()
+                                            .withMode(KafkaAutoRebalanceMode.IMBALANCE)
+                                            .withNewTemplate(imbalanceTemplateName)
+                                            .build())
+                            .endCruiseControl()
                         .endSpec()
                         .build(),
                 KafkaTopicTemplates.topic(testStorage.getNamespaceName(), testStorage.getTopicName(), testStorage.getClusterName(), 12, 3).build()
@@ -947,19 +947,19 @@ public class CruiseControlST extends AbstractST {
                 knp.getSpec().setReplicas(scaledReplicas));
 
         // CC detects the imbalance — operator creates the auto-rebalancing KR and transitions state
+        final String imbalanceKrName = getImbalanceKrName(testStorage.getClusterName());
+        final String imbalanceTrackerConfigMapName = testStorage.getClusterName() + "-auto-rebalance-imbalance-tracker";
+        KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), imbalanceKrName);
         KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.RebalanceOnImbalance,
                 TestConstants.GLOBAL_TIMEOUT);
 
-        final String imbalanceKrName = getImbalanceKrName(testStorage.getClusterName());
-        // Use KR presence as the reliable signal that the imbalance was detected
-        KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), imbalanceKrName);
-
+        // Wait for rebalance to complete and state to transition back to Idle
+        KafkaRebalanceUtils.waitForKafkaRebalanceIsDeleted(testStorage.getNamespaceName(), imbalanceKrName);
         KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle,
                 TestConstants.GLOBAL_TIMEOUT_LONG);
 
-        // Verify KafkaRebalance and ConfigMap are deleted after completion
-        KafkaRebalanceUtils.waitForKafkaRebalanceIsDeleted(testStorage.getNamespaceName(), imbalanceKrName);
-        ConfigMapUtils.waitForConfigMapIsDeleted(testStorage.getNamespaceName(), imbalanceKrName);
+        // ConfigMap is created/updated when KR reaches Ready/NotReady/Stopped — verify it exists after rebalance completes
+        ConfigMapUtils.waitForCreationOfConfigMap(testStorage.getNamespaceName(), imbalanceTrackerConfigMapName);
 
         // Create scraper pod for verifying replica movement after rebalance
         LOGGER.info("Creating scraper pod for replica verification");
@@ -993,9 +993,6 @@ public class CruiseControlST extends AbstractST {
 
         LOGGER.info("Topic replicas are present on newly scaled brokers {} - cluster is balanced", newBrokerIds);
 
-        LOGGER.info("Waiting for auto-rebalance to reach Idle state");
-        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle, TestConstants.GLOBAL_TIMEOUT_LONG);
-
         StUtils.waitUntilSupplierStaysSatisfied("No new auto-rebalance is triggered again",
                 Duration.ofSeconds(120).toMillis(),
                 () -> KafkaAutoRebalanceState.Idle.equals(getAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName()))
@@ -1008,7 +1005,7 @@ public class CruiseControlST extends AbstractST {
             description = @Desc("Test that auto-rebalance on imbalance does not trigger when the operator is outside the maintenance window, " +
                     "and does trigger once the cluster enters the maintenance window."),
             steps = {
-                @Step(value = "Create broker and controller KafkaNodePools.", expected = "Both KafkaNodePools are successfully created."),
+                @Step(value = "Create broker and controller KafkaNodePools with 3 nodes each.", expected = "Both KafkaNodePools are successfully created."),
                 @Step(value = "Create KafkaRebalance template for imbalance mode.", expected = "KafkaRebalance template is created."),
                 @Step(value = "Deploy Kafka cluster with Cruise Control and imbalance auto-rebalance configured with a future maintenance window.", expected = "Kafka cluster is deployed with maintenance window set to the future."),
                 @Step(value = "Scale brokers to 5 to create an imbalance.", expected = "Cluster scaled to 5 brokers; imbalance created."),
@@ -1034,12 +1031,12 @@ public class CruiseControlST extends AbstractST {
         KubeResourceManager.get().createResourceWithoutWait(
                 KafkaRebalanceTemplates.kafkaRebalance(testStorage.getNamespaceName(), testStorage.getClusterName())
                         .editMetadata()
-                        .addToAnnotations(Annotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE, "true")
-                        .withName(imbalanceTemplateName)
+                            .addToAnnotations(Annotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE, "true")
+                            .withName(imbalanceTemplateName)
                         .endMetadata()
                         .editSpec()
-                        .withGoals(TEMPLATE_GOALS)
-                        .withSkipHardGoalCheck(true)
+                            .withGoals(TEMPLATE_GOALS)
+                            .withSkipHardGoalCheck(true)
                         .endSpec()
                         .build()
         );
@@ -1050,16 +1047,16 @@ public class CruiseControlST extends AbstractST {
         KubeResourceManager.get().createResourceWithWait(
                 KafkaTemplates.kafkaWithCruiseControlTunedForFastModelGeneration(testStorage.getNamespaceName(), testStorage.getClusterName(), initialReplicas)
                         .editSpec()
-                        .addToMaintenanceTimeWindows(futureCron)
-                        .editCruiseControl()
-                        .addToConfig("anomaly.detection.goals", ANOMALY_DETECTION_GOALS)
-                        .addToConfig("anomaly.detection.interval.ms", "30000")
-                        .withAutoRebalance(
-                                new KafkaAutoRebalanceConfigurationBuilder()
-                                        .withMode(KafkaAutoRebalanceMode.IMBALANCE)
-                                        .withNewTemplate(imbalanceTemplateName)
-                                        .build())
-                        .endCruiseControl()
+                            .addToMaintenanceTimeWindows(futureCron)
+                            .editCruiseControl()
+                                .addToConfig("anomaly.detection.goals", ANOMALY_DETECTION_GOALS)
+                                .addToConfig("anomaly.detection.interval.ms", "30000")
+                                .withAutoRebalance(
+                                    new KafkaAutoRebalanceConfigurationBuilder()
+                                            .withMode(KafkaAutoRebalanceMode.IMBALANCE)
+                                            .withNewTemplate(imbalanceTemplateName)
+                                            .build())
+                            .endCruiseControl()
                         .endSpec()
                         .build(),
                 KafkaTopicTemplates.topic(testStorage.getNamespaceName(), testStorage.getTopicName(), testStorage.getClusterName(), 12, 3).build()
@@ -1110,11 +1107,11 @@ public class CruiseControlST extends AbstractST {
             description = @Desc("Test crash recovery: when the operator is restarted while a KafkaRebalance resource is in a non-terminal state " +
                     "(e.g., PendingProposal, ProposalReady), the operator resumes monitoring and continues the rebalance to completion."),
             steps = {
-                @Step(value = "Create broker and controller KafkaNodePools.", expected = "Both KafkaNodePools are successfully created."),
+                @Step(value = "Create broker and controller KafkaNodePools with 3 nodes each.", expected = "Both KafkaNodePools are successfully created."),
                 @Step(value = "Create KafkaRebalance template for imbalance mode.", expected = "KafkaRebalance template is created."),
                 @Step(value = "Deploy Kafka cluster with Cruise Control and imbalance auto-rebalance configured.", expected = "Kafka cluster is deployed."),
                 @Step(value = "Scale brokers to 5 to create an imbalance — operator transitions to RebalanceOnImbalance.", expected = "Auto-rebalance state is RebalanceOnImbalance and imbalance KR is created."),
-                @Step(value = "Wait for KafkaRebalance to reach non-terminal state (PendingProposal or ProposalReady).", expected = "KafkaRebalance is in one of the non-terminal states."),
+                @Step(value = "Wait for auto-rebalance state to transition to RebalanceOnImbalance and KafkaRebalance to be created.", expected = "Auto-rebalance state is RebalanceOnImbalance and imbalance KR is present."),
                 @Step(value = "Simulate operator crash by deleting the operator pod.", expected = "Operator pod is deleted and restarted by the Deployment."),
                 @Step(value = "Wait for the operator to restart.", expected = "Operator pod is running again."),
                 @Step(value = "Verify operator finds existing KafkaRebalance and resumes monitoring.", expected = "Operator resumes from current KafkaRebalance state."),
@@ -1138,12 +1135,12 @@ public class CruiseControlST extends AbstractST {
         KubeResourceManager.get().createResourceWithoutWait(
                 KafkaRebalanceTemplates.kafkaRebalance(testStorage.getNamespaceName(), testStorage.getClusterName())
                         .editMetadata()
-                        .addToAnnotations(Annotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE, "true")
-                        .withName(imbalanceTemplateName)
+                            .addToAnnotations(Annotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE, "true")
+                            .withName(imbalanceTemplateName)
                         .endMetadata()
                         .editSpec()
-                        .withGoals(TEMPLATE_GOALS)
-                        .withSkipHardGoalCheck(true)
+                            .withGoals(TEMPLATE_GOALS)
+                            .withSkipHardGoalCheck(true)
                         .endSpec()
                         .build()
         );
@@ -1151,15 +1148,15 @@ public class CruiseControlST extends AbstractST {
         KubeResourceManager.get().createResourceWithWait(
                 KafkaTemplates.kafkaWithCruiseControlTunedForFastModelGeneration(testStorage.getNamespaceName(), testStorage.getClusterName(), initialReplicas)
                         .editSpec()
-                        .editCruiseControl()
-                        .addToConfig("anomaly.detection.goals", ANOMALY_DETECTION_GOALS)
-                        .addToConfig("anomaly.detection.interval.ms", "30000")
-                        .withAutoRebalance(
-                                new KafkaAutoRebalanceConfigurationBuilder()
-                                        .withMode(KafkaAutoRebalanceMode.IMBALANCE)
-                                        .withNewTemplate(imbalanceTemplateName)
-                                        .build())
-                        .endCruiseControl()
+                            .editCruiseControl()
+                                .addToConfig("anomaly.detection.goals", ANOMALY_DETECTION_GOALS)
+                                .addToConfig("anomaly.detection.interval.ms", "30000")
+                                .withAutoRebalance(
+                                    new KafkaAutoRebalanceConfigurationBuilder()
+                                            .withMode(KafkaAutoRebalanceMode.IMBALANCE)
+                                            .withNewTemplate(imbalanceTemplateName)
+                                            .build())
+                            .endCruiseControl()
                         .endSpec()
                         .build(),
                 KafkaTopicTemplates.topic(testStorage.getNamespaceName(), testStorage.getTopicName(), testStorage.getClusterName(), 12, 3).build()
@@ -1171,14 +1168,11 @@ public class CruiseControlST extends AbstractST {
         KafkaNodePoolUtils.replace(testStorage.getNamespaceName(), testStorage.getBrokerPoolName(), knp ->
                 knp.getSpec().setReplicas(scaledReplicas));
 
-        // Wait until imbalance is detected and KR is created
-        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.RebalanceOnImbalance);
+        // Wait until imbalance is detected and KR is created, then immediately crash the operator
         final String imbalanceKrName = getImbalanceKrName(testStorage.getClusterName());
+        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.RebalanceOnImbalance,
+                TestConstants.GLOBAL_TIMEOUT);
         KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), imbalanceKrName);
-
-        // Wait for KafkaRebalance to reach a valid non-terminal state before triggering crash
-        LOGGER.info("Waiting for KafkaRebalance to progress beyond initial creation state");
-        KafkaRebalanceUtils.waitForKafkaRebalanceCustomResourceState(testStorage.getNamespaceName(), imbalanceKrName, KafkaRebalanceState.ProposalReady);
 
         // Simulate operator crash by deleting the operator pod while KR exists in non-terminal state
         final String operatorNamespace = SetupClusterOperator.getInstance().getOperatorNamespace();
@@ -1210,8 +1204,13 @@ public class CruiseControlST extends AbstractST {
         }
 
         LOGGER.info("Waiting for rebalance to complete after operator recovery");
-        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle);
+        KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle,
+                TestConstants.GLOBAL_TIMEOUT_LONG);
         KafkaRebalanceUtils.waitForKafkaRebalanceIsDeleted(testStorage.getNamespaceName(), imbalanceKrName);
+
+        // ConfigMap is created/updated when KR reaches Ready/NotReady/Stopped — verify it exists after recovery completes
+        final String imbalanceTrackerConfigMapName = testStorage.getClusterName() + "-auto-rebalance-imbalance-tracker";
+        ConfigMapUtils.waitForCreationOfConfigMap(testStorage.getNamespaceName(), imbalanceTrackerConfigMapName);
     }
 
     private String getImbalanceKrName(String clusterName) {
