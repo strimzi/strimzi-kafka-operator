@@ -251,7 +251,7 @@ spec:
 
 The generated resource uses `mode: full` to rebalance all brokers in the cluster and includes a finalizer to prevent deletion while rebalancing is active.
 The goals are inherited from the template specified in the auto-rebalance configuration.
-The resource will go through the complete flow of `KafkaRebalance` custom resource i.e. a proposal is requested to Cruise Control, and then it's automatically approved to be executed.
+The resource will go through the complete flow of `KafkaRebalance` custom resource that is, a proposal is requested to Cruise Control, and then it's automatically approved to be executed.
 
 [id="tracking-rebalance-completion-{context}"]
 == Tracking rebalance completion
@@ -371,7 +371,7 @@ The operator exposes the following metrics for auto-rebalance on imbalance:
 
 * **`strimzi_auto_rebalance_on_imbalance_triggered_total`** - Counter metric
   - Incremented when a `KafkaRebalance` resource is created in response to detected goal violations
-  - **Labels**: `goal` - the violated Cruise Control goal short name (e.g., `DiskUsageDistributionGoal`, `RackAwareGoal`)
+  - **Labels**: `goal` - the violated Cruise Control goal short name (for example, `DiskUsageDistributionGoal`, `RackAwareGoal`)
   - Breaks down rebalances by which goal caused them, helping identify which goals are most frequently violated
 
 * **`strimzi_kafka_rebalance_resource_info`** - Resource information metric (from kube-state-metrics)
