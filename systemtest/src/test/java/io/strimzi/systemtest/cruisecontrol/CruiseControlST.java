@@ -1104,18 +1104,18 @@ public class CruiseControlST extends AbstractST {
 
     @IsolatedTest
     @TestDoc(
-            description = @Desc("Test crash recovery: when the operator is restarted while a KafkaRebalance resource is in a non-terminal state " +
-                    "(e.g., PendingProposal, ProposalReady), the operator resumes monitoring and continues the rebalance to completion."),
+            description = @Desc("Test crash recovery: when the operator is restarted while a KafkaRebalance resource is in Rebalancing state, " +
+                    "the operator resumes monitoring and continues the rebalance to completion."),
             steps = {
                 @Step(value = "Create broker and controller KafkaNodePools with 3 nodes each.", expected = "Both KafkaNodePools are successfully created."),
                 @Step(value = "Create KafkaRebalance template for imbalance mode.", expected = "KafkaRebalance template is created."),
                 @Step(value = "Deploy Kafka cluster with Cruise Control and imbalance auto-rebalance configured.", expected = "Kafka cluster is deployed."),
-                @Step(value = "Scale brokers to 5 to create an imbalance — operator transitions to RebalanceOnImbalance.", expected = "Auto-rebalance state is RebalanceOnImbalance and imbalance KR is created."),
-                @Step(value = "Wait for auto-rebalance state to transition to RebalanceOnImbalance and KafkaRebalance to be created.", expected = "Auto-rebalance state is RebalanceOnImbalance and imbalance KR is present."),
+                @Step(value = "Scale brokers to 5 to create an imbalance.", expected = "Cluster scaled to 5 brokers; imbalance created."),
+                @Step(value = "Wait for auto-rebalance state to transition to RebalanceOnImbalance, KafkaRebalance to be created, and reach Rebalancing state.", expected = "Auto-rebalance state is RebalanceOnImbalance, imbalance KR is in Rebalancing state."),
                 @Step(value = "Simulate operator crash by deleting the operator pod.", expected = "Operator pod is deleted and restarted by the Deployment."),
                 @Step(value = "Wait for the operator to restart.", expected = "Operator pod is running again."),
                 @Step(value = "Verify operator finds existing KafkaRebalance and resumes monitoring.", expected = "Operator resumes from current KafkaRebalance state."),
-                @Step(value = "Wait for the rebalance to complete.", expected = "Auto-rebalance state returns to Idle and KafkaRebalance is deleted.")
+                @Step(value = "Wait for the rebalance to complete and verify imbalance tracker ConfigMap exists.", expected = "Auto-rebalance state returns to Idle, KafkaRebalance is deleted, and imbalance tracker ConfigMap is present.")
             },
             labels = {
                 @Label(value = TestDocsLabels.CRUISE_CONTROL),

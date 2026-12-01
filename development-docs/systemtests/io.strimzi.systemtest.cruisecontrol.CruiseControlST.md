@@ -66,11 +66,11 @@
 
 | Step | Action | Result |
 | - | - | - |
-| 1. | Create broker and controller KafkaNodePools. | Both KafkaNodePools are successfully created. |
+| 1. | Create broker and controller KafkaNodePools with 3 nodes each. | Both KafkaNodePools are successfully created. |
 | 2. | Create KafkaRebalance template for imbalance mode. | KafkaRebalance template is created. |
 | 3. | Deploy Kafka cluster with Cruise Control and imbalance auto-rebalance configured. | Kafka cluster is deployed. |
 | 4. | Scale brokers to 5 to create an imbalance — operator transitions to RebalanceOnImbalance. | Auto-rebalance state is RebalanceOnImbalance and imbalance KR is created. |
-| 5. | Wait for KafkaRebalance to reach non-terminal state (PendingProposal or ProposalReady). | KafkaRebalance is in one of the non-terminal states. |
+| 5. | Wait for auto-rebalance state to transition to RebalanceOnImbalance and KafkaRebalance to be created. | Auto-rebalance state is RebalanceOnImbalance and imbalance KR is present. |
 | 6. | Simulate operator crash by deleting the operator pod. | Operator pod is deleted and restarted by the Deployment. |
 | 7. | Wait for the operator to restart. | Operator pod is running again. |
 | 8. | Verify operator finds existing KafkaRebalance and resumes monitoring. | Operator resumes from current KafkaRebalance state. |
@@ -89,7 +89,7 @@
 
 | Step | Action | Result |
 | - | - | - |
-| 1. | Create broker and controller KafkaNodePools. | Both KafkaNodePools are successfully created. |
+| 1. | Create broker and controller KafkaNodePools with 3 nodes each. | Both KafkaNodePools are successfully created. |
 | 2. | Create KafkaRebalance template for imbalance mode. | KafkaRebalance template is created. |
 | 3. | Deploy Kafka cluster with Cruise Control and imbalance auto-rebalance configured with a future maintenance window. | Kafka cluster is deployed with maintenance window set to the future. |
 | 4. | Scale brokers to 5 to create an imbalance. | Cluster scaled to 5 brokers; imbalance created. |
@@ -110,7 +110,7 @@
 
 | Step | Action | Result |
 | - | - | - |
-| 1. | Create broker and controller KafkaNodePools with 3 brokers. | Both KafkaNodePools are successfully created. |
+| 1. | Create broker and controller KafkaNodePools with 3 nodes each. | Both KafkaNodePools are successfully created. |
 | 2. | Create KafkaRebalance template for imbalance mode with anomaly detection goals. | KafkaRebalance template is created. |
 | 3. | Deploy Kafka cluster with Cruise Control configured for imbalance auto-rebalance and fast anomaly detection. | Kafka cluster with Cruise Control is deployed. |
 | 4. | Ensure the auto-rebalance state is Idle. | Auto-rebalance state is Idle. |
