@@ -1168,13 +1168,14 @@ public class CruiseControlST extends AbstractST {
         KafkaNodePoolUtils.replace(testStorage.getNamespaceName(), testStorage.getBrokerPoolName(), knp ->
                 knp.getSpec().setReplicas(scaledReplicas));
 
-        // Wait until imbalance is detected and KR is created, then immediately crash the operator
+        // Wait until imbalance is detected, KR is created and reaches Rebalancing state, then crash the operator
         final String imbalanceKrName = getImbalanceKrName(testStorage.getClusterName());
         KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.RebalanceOnImbalance,
                 TestConstants.GLOBAL_TIMEOUT);
         KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), imbalanceKrName);
+        KafkaRebalanceUtils.waitForKafkaRebalanceCustomResourceState(testStorage.getNamespaceName(), imbalanceKrName, KafkaRebalanceState.Rebalancing);
 
-        // Simulate operator crash by deleting the operator pod while KR exists in non-terminal state
+        // Simulate operator crash by deleting the operator pod while KR is actively rebalancing
         final String operatorNamespace = SetupClusterOperator.getInstance().getOperatorNamespace();
         final String operatorDeploymentName = SetupClusterOperator.getInstance().getOperatorDeploymentName();
         final Map<String, String> operatorSnapshot = DeploymentUtils.depSnapshot(operatorNamespace, operatorDeploymentName);
