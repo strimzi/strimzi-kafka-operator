@@ -381,9 +381,10 @@ public class KafkaConnectBuild extends AbstractModel {
         final String buildOpts = additionalBuildOptions != null ? String.join(" ", additionalBuildOptions) : "";
         final String pushOpts = additionalPushOptions != null ? String.join(" ", additionalPushOptions) : "";
         final String outputImage = build.getOutput().getImage();
-
+        
+        // The build context directory (/dockerfile) should be last in the command
         args.add(
-            "buildah build --file=/dockerfile/Dockerfile --tag=" + outputImage + " --storage-driver=vfs " + buildOpts + "\n" +
+            "buildah build --file=/dockerfile/Dockerfile --tag=" + outputImage + " --storage-driver=vfs " + buildOpts + " /dockerfile\n" +
             "buildah push --storage-driver=vfs --digestfile=/tmp/digest " + pushOpts + " " + outputImage + "\n" +
             "echo \"$(buildah images --storage-driver=vfs --format '{{.Name}}' " + outputImage + ")@$(cat /tmp/digest)\" > /dev/termination-log"
         );
