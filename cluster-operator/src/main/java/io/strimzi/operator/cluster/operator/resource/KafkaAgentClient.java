@@ -72,7 +72,8 @@ public class KafkaAgentClient {
         }
 
         try {
-            HttpClient.Builder httpClientBuilder = HttpClient.newBuilder();
+            HttpClient.Builder httpClientBuilder = HttpClient.newBuilder()
+                    .followRedirects(HttpClient.Redirect.NEVER);
 
             // If TLS encryption is enabled (we have PemTrustSet), we configure SSL for HTTP Client
             if (identity.trustSet() instanceof PemTrustSet pemTrustSet) {
