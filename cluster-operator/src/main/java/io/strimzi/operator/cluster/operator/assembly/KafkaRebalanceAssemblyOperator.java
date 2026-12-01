@@ -261,7 +261,7 @@ public class KafkaRebalanceAssemblyOperator
      * {@code brokers}/{@code moveReplicasOffVolumes} fields. The new field takes priority.
      */
     @SuppressWarnings("deprecation")
-    private List<RebalanceNode> resolveNodes(Reconciliation reconciliation, KafkaRebalanceSpec spec, List<Condition> warnings) {
+    private List<RebalanceNode> resolveNodes(Reconciliation reconciliation, KafkaRebalanceSpec spec, KafkaRebalanceMode mode, List<Condition> warnings) {
         if (spec.getNodes() != null && !spec.getNodes().isEmpty()) {
             if (spec.getBrokers() != null && !spec.getBrokers().isEmpty()) {
                 String message = "Both `brokers` and `nodes` are set. Using `nodes` and ignoring the deprecated `brokers` field.";
@@ -277,6 +277,12 @@ public class KafkaRebalanceAssemblyOperator
         }
 
         if (spec.getBrokers() != null && !spec.getBrokers().isEmpty()) {
+            // Preserve backward compatibility: the deprecated `brokers` field was always
+            // ignored in `full` mode, so we continue to ignore it after conversion to `nodes`.
+            if (mode == KafkaRebalanceMode.FULL) {
+                LOGGER.warnCr(reconciliation, "The `brokers` field is ignored in `full` mode.");
+                return null;
+            }
             String message = "The `brokers` field is deprecated and will be removed in API version v2. Use `spec.nodes` instead.";
             LOGGER.warnCr(reconciliation, message);
             warnings.add(StatusUtils.buildWarningCondition("DeprecatedField", message));
@@ -389,6 +395,10 @@ public class KafkaRebalanceAssemblyOperator
                       + mode.toValue() + " rebalancing mode.");
                 }
                 for (RebalanceNode node : nodes) {
+                    if (node.getBrokerId() == null) {
+                        throw new IllegalArgumentException("Each `nodes` entry must specify a `brokerId` in `"
+                          + mode.toValue() + "` mode.");
+                    }
                     if (node.getVolumeIds() != null && !node.getVolumeIds().isEmpty()) {
                         throw new IllegalArgumentException("The `volumeIds` field in `nodes` entries is not supported in" +
                           " `" + mode.toValue() + "` mode. Remove `volumeIds` from all `nodes` entries to proceed.");
@@ -401,6 +411,10 @@ public class KafkaRebalanceAssemblyOperator
                       + mode.toValue() + " rebalancing mode.");
                 }
                 for (RebalanceNode node : nodes) {
+                    if (node.getBrokerId() == null) {
+                        throw new IllegalArgumentException("Each `nodes` entry must specify a `brokerId` in `"
+                          + mode.toValue() + "` mode.");
+                    }
                     if (node.getVolumeIds() == null || node.getVolumeIds().isEmpty()) {
                         throw new IllegalArgumentException("The `volumeIds` field is required on every `nodes` entry in `"
                           + mode.toValue() + "` mode.");
@@ -430,16 +444,8 @@ public class KafkaRebalanceAssemblyOperator
                 .orElse(KafkaRebalanceMode.FULL);
 
         List<RebalanceNode> nodes = Optional.ofNullable(kafkaRebalanceSpec)
-                .map(spec -> resolveNodes(reconciliation, spec, warnings))
+                .map(spec -> resolveNodes(reconciliation, spec, mode, warnings))
                 .orElse(null);
-
-        // Preserve backward compatibility: the deprecated `brokers` field was always
-        // ignored in `full` mode, so we continue to ignore it after conversion to `nodes`.
-        if (mode == KafkaRebalanceMode.FULL && nodes != null && !nodes.isEmpty()
-                && kafkaRebalanceSpec.getNodes() == null) {
-            LOGGER.warnCr(reconciliation, "The `brokers` field is ignored in `full` mode.");
-            nodes = null;
-        }
 
         Map<String, String> config = Optional.ofNullable(kafkaRebalanceSpec)
                 .map(spec -> filterForbiddenConfigKeys(reconciliation, resolveConfig(reconciliation, spec, warnings)))

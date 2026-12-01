@@ -105,7 +105,7 @@ public class KafkaRebalanceSpec extends Spec {
     @Deprecated
     @DeprecatedProperty(movedToPath = "spec.nodes", removalVersion = "v2")
     @Description("The list of newly added brokers in case of scaling up or the ones to be removed in case of scaling down to use for rebalancing. " +
-            "This list can be used only with rebalancing mode `add-brokers` and `removed-brokers`. It is ignored with `full` mode. " +
+            "This list can be used only with rebalancing mode `add-brokers` and `remove-brokers`. It is ignored with `full` mode. " +
             "This configuration has been deprecated, use `spec.nodes` instead.")
     public List<Integer> getBrokers() {
         return brokers;
