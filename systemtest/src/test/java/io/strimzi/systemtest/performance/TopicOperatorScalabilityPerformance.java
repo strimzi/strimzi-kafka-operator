@@ -94,15 +94,15 @@ public class TopicOperatorScalabilityPerformance extends AbstractST {
                 KafkaTopicUtils.waitForTopicWithPrefixDeletion(suiteTestStorage.getNamespaceName(), suiteTestStorage.getTopicName());
 
                 try {
-                    this.topicOperatorPerformanceReporter.scalability()
-                        .maxQueueSize(maxQueueSize)
-                        .maxBatchSize(maxBatchSize)
-                        .numberOfTopics(numberOfTasks)
-                        .numberOfEvents((numberOfTasks * 3) + numSpareEvents)
-                        .maxBatchLingerMs(maxBatchLingerMs)
-                        .processType("TOPIC-CONCURRENT")
-                        .reconciliationIntervalMs(reconciliationTimeMs)
-                        .log(this.suiteTestStorage);
+                    this.topicOperatorPerformanceReporter.builder()
+                        .withMaxQueueSize(maxQueueSize)
+                        .withMaxBatchSize(maxBatchSize)
+                        .withNumberOfTopics(numberOfTasks)
+                        .withNumberOfEvents((numberOfTasks * 3) + numSpareEvents)
+                        .withMaxBatchLingerMs(maxBatchLingerMs)
+                        .withProcessType("TOPIC-CONCURRENT")
+                        .withReconciliationIntervalMs(reconciliationTimeMs)
+                        .logScalability(this.suiteTestStorage);
                 } catch (IOException e) {
                     throw new RuntimeException(e);
                 }

@@ -232,13 +232,13 @@ public class TopicOperatorPerformance extends AbstractST {
             if (this.topicOperatorMetricsGatherer != null) {
                 this.topicOperatorMetricsGatherer.stopCollecting();
 
-                this.topicOperatorPerformanceReporter.capacity()
-                    .maxQueueSize(maxQueueSize)
-                    .maxBatchSize(maxBatchSize)
-                    .maxBatchLingerMs(maxBatchLingerMs)
-                    .successfulCreations(successfulCreations)
-                    .metricsHistory(this.topicOperatorMetricsGatherer.getMetricsStore())
-                    .log(this.testStorage);
+                this.topicOperatorPerformanceReporter.builder()
+                    .withMaxQueueSize(maxQueueSize)
+                    .withMaxBatchSize(maxBatchSize)
+                    .withMaxBatchLingerMs(maxBatchLingerMs)
+                    .withSuccessfulKafkaTopicsCreated(successfulCreations)
+                    .withMetricsHistory(this.topicOperatorMetricsGatherer.getMetricsStore())
+                    .logCapacity(this.testStorage);
             }
         }
     }
