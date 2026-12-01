@@ -25,9 +25,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 
-import static io.strimzi.operator.common.JSONObjectMatchers.hasEntry;
-import static io.strimzi.operator.common.JSONObjectMatchers.hasKeys;
 import static io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl.HTTP_DEFAULT_IDLE_TIMEOUT_SECONDS;
+import static io.strimzi.operator.common.cruisecontrol.JSONObjectMatchers.hasEntry;
+import static io.strimzi.operator.common.cruisecontrol.JSONObjectMatchers.hasKeys;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
