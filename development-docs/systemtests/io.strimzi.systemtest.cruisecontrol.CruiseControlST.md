@@ -60,7 +60,7 @@
 
 ## testAutoRebalanceOnImbalanceCrashRecovery
 
-**Description:** Test crash recovery: when the operator is restarted while a KafkaRebalance resource is in a non-terminal state (e.g., PendingProposal, ProposalReady), the operator resumes monitoring and continues the rebalance to completion.
+**Description:** Test crash recovery: when the operator is restarted while a KafkaRebalance resource is in Rebalancing state, the operator resumes monitoring and continues the rebalance to completion.
 
 **Steps:**
 
@@ -69,12 +69,12 @@
 | 1. | Create broker and controller KafkaNodePools with 3 nodes each. | Both KafkaNodePools are successfully created. |
 | 2. | Create KafkaRebalance template for imbalance mode. | KafkaRebalance template is created. |
 | 3. | Deploy Kafka cluster with Cruise Control and imbalance auto-rebalance configured. | Kafka cluster is deployed. |
-| 4. | Scale brokers to 5 to create an imbalance — operator transitions to RebalanceOnImbalance. | Auto-rebalance state is RebalanceOnImbalance and imbalance KR is created. |
-| 5. | Wait for auto-rebalance state to transition to RebalanceOnImbalance and KafkaRebalance to be created. | Auto-rebalance state is RebalanceOnImbalance and imbalance KR is present. |
+| 4. | Scale brokers to 5 to create an imbalance. | Cluster scaled to 5 brokers; imbalance created. |
+| 5. | Wait for auto-rebalance state to transition to RebalanceOnImbalance, KafkaRebalance to be created, and reach Rebalancing state. | Auto-rebalance state is RebalanceOnImbalance, imbalance KR is in Rebalancing state. |
 | 6. | Simulate operator crash by deleting the operator pod. | Operator pod is deleted and restarted by the Deployment. |
 | 7. | Wait for the operator to restart. | Operator pod is running again. |
 | 8. | Verify operator finds existing KafkaRebalance and resumes monitoring. | Operator resumes from current KafkaRebalance state. |
-| 9. | Wait for the rebalance to complete. | Auto-rebalance state returns to Idle and KafkaRebalance is deleted. |
+| 9. | Wait for the rebalance to complete and verify imbalance tracker ConfigMap exists. | Auto-rebalance state returns to Idle, KafkaRebalance is deleted, and imbalance tracker ConfigMap is present. |
 
 **Labels:**
 
