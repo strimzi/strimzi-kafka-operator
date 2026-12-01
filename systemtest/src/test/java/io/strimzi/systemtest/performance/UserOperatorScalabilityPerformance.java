@@ -133,13 +133,13 @@ public class UserOperatorScalabilityPerformance extends AbstractST {
                 UserOperatorPerformanceUtils.cleanupKafkaUsers(testStorage);
 
                 try {
-                    this.userOperatorPerformanceReporter.scalability()
-                        .workQueueSize(maxWorkQueueSize)
-                        .batchMaximumBlockSize(maxBatchSize)
-                        .numberOfKafkaUsers(numberOfKafkaUsers)
-                        .batchMaximumBlockTimeMs(maxBatchLingerMs)
-                        .reconciliationIntervalMs(reconciliationTimeMs)
-                        .log(testStorage);
+                    this.userOperatorPerformanceReporter.builder()
+                        .withWorkQueueSize(maxWorkQueueSize)
+                        .withBatchMaximumBlockSize(maxBatchSize)
+                        .withNumberOfKafkaUsers(numberOfKafkaUsers)
+                        .withBatchMaximumBlockTimeMs(maxBatchLingerMs)
+                        .withReconciliationIntervalMs(reconciliationTimeMs)
+                        .logScalability(testStorage);
                 } catch (IOException e) {
                     throw new RuntimeException(e);
                 }
@@ -243,14 +243,14 @@ public class UserOperatorScalabilityPerformance extends AbstractST {
                     userOperatorMetricsGatherer.stopCollecting();
 
                     try {
-                        this.userOperatorPerformanceReporter.latency()
-                            .workQueueSize(maxWorkQueueSize)
-                            .batchMaximumBlockSize(maxBatchSize)
-                            .numberOfKafkaUsers(numberOfExistingUsers)
-                            .batchMaximumBlockTimeMs(maxBatchLingerMs)
-                            .latencyMetrics(latencyMetrics)
-                            .metricsHistory(userOperatorMetricsGatherer.getMetricsStore())
-                            .log(testStorage);
+                        this.userOperatorPerformanceReporter.builder()
+                            .withWorkQueueSize(maxWorkQueueSize)
+                            .withBatchMaximumBlockSize(maxBatchSize)
+                            .withNumberOfKafkaUsers(numberOfExistingUsers)
+                            .withBatchMaximumBlockTimeMs(maxBatchLingerMs)
+                            .withLatencyMetrics(latencyMetrics)
+                            .withMetricsHistory(userOperatorMetricsGatherer.getMetricsStore())
+                            .logLatency(testStorage);
                     } catch (IOException e) {
                         throw new RuntimeException(e);
                     }

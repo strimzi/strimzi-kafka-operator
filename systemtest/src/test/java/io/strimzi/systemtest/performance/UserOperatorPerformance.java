@@ -235,17 +235,18 @@ public class UserOperatorPerformance extends AbstractST {
             if (this.userOperatorMetricsGatherer != null) {
                 this.userOperatorMetricsGatherer.stopCollecting();
 
-                this.userOperatorPerformanceReporter.capacity()
-                    .operationTimeoutMs("300000")
-                    .workQueueSize(workerQueueSize)
-                    .controllerThreadPoolSize(controllerThreadPoolSize)
-                    .cacheRefreshIntervalMs(cacheRefreshIntervalMs)
-                    .batchQueueSize(batchQueueSize)
-                    .batchMaximumBlockSize(batchMaximumBlockSize)
-                    .batchMaximumBlockTimeMs(batchMaximumBlockTimeMs)
-                    .successfulCreations(successfulCreations)
-                    .metricsHistory(this.userOperatorMetricsGatherer.getMetricsStore())
-                    .log(this.testStorage);
+                this.userOperatorPerformanceReporter.builder()
+                    .withOperationTimeoutMs("300000")
+                    .withWorkQueueSize(workerQueueSize)
+                    .withControllerThreadPoolSize(controllerThreadPoolSize)
+                    .withCacheRefreshIntervalMs(cacheRefreshIntervalMs)
+                    .withBatchQueueSize(batchQueueSize)
+                    .withBatchMaximumBlockSize(batchMaximumBlockSize)
+                    .withBatchMaximumBlockTimeMs(batchMaximumBlockTimeMs)
+                    .withUserOperationsThreadPoolSize(controllerThreadPoolSize)
+                    .withSuccessfulKafkaUsersCreated(successfulCreations)
+                    .withMetricsHistory(this.userOperatorMetricsGatherer.getMetricsStore())
+                    .logCapacity(this.testStorage);
             }
         }
     }
