@@ -10,11 +10,11 @@
 [role="_abstract"]
 Set up auto-rebalancing to automatically redistribute topic partitions when scaling a cluster or when cluster imbalances are detected.
 
-Auto-rebalancing is triggered in the following scenarios:
+When auto-rebalancing is enabled, the cluster is rebalanced without further intervention.
 
-* `add-brokers` - After adding brokers, topic partitions are automatically redistributed across the new brokers.
-* `remove-brokers` - Before removing brokers, partitions are automatically moved off the brokers being removed.
-* `imbalance` - When Cruise Control detects goal violations or cluster imbalances, the cluster is automatically rebalanced to restore balance.
+* After adding brokers, topic partitions are redistributed across the new brokers.
+* Before removing brokers, partitions are moved off the brokers being removed.
+* If an imbalance is detected in the cluster, then the operator automatically generates a KafkaRebalance resource to fix the imbalance.
 
 For scaling events, scale a Kafka cluster by adjusting the number of brokers using the `spec.replicas` property in the `KafkaNodePool` custom resource.
 

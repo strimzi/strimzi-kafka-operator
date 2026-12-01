@@ -19,7 +19,7 @@ For an overview of how the auto-rebalance on imbalance feature works, including 
 == Cruise Control anomaly detection
 
 Strimzi leverages Cruise Control's anomaly detection capabilities to identify cluster imbalances.
-The operator uses Cruise Control's state endpoint to query for detected goal violations.
+The operator uses Cruise Control's anomaly detection endpoint to query for detected goal violations.
 
 === Detected anomaly types
 
@@ -44,7 +44,7 @@ To enable the auto-rebalance on imbalance feature, add the `imbalance` mode to t
 
 === Basic configuration
 
-The simplest way to enable auto-rebalance on imbalance is to add the mode without a template.
+The simplest way to enable auto-rebalance on imbalance is to add the mode without a rebalance template.
 This uses Cruise Control's default rebalancing configuration:
 
 [source,yaml]
@@ -109,9 +109,10 @@ spec:
 
 The template must include all anomaly detection goals to ensure the rebalance addresses detected violations.
 
-=== Configuring anomaly detection goals
+=== Template goal validation
 
-Cruise Control's anomaly detector monitors specific goals to detect violations.
+When using a rebalance template, the operator validates that the template's goals are a superset of the anomaly detection goals configured in `spec.cruiseControl.config.anomaly.detection.goals`.
+This ensures the rebalance can actually fix all detected violations.
 
 By default, Cruise Control monitors these goals:
 
@@ -122,7 +123,8 @@ By default, Cruise Control monitors these goals:
 * `NetworkOutboundCapacityGoal`
 * `CpuCapacityGoal`
 
-You can customize which goals are monitored by configuring `anomaly.detection.goals` in the Cruise Control configuration:
+If you customize the anomaly detection goals, the template must be updated to include all of them.
+In the following example, the `anomaly.detection.goals` is set to four goals, so `my-cluster-imbalance-template` must also include those four goals:
 
 [source,yaml]
 ----
@@ -146,39 +148,7 @@ spec:
           name: my-cluster-imbalance-template
 ----
 
-=== Template goal validation
-
-When you use a rebalance template, the operator validates that the template's goals are a superset of the anomaly detection goals.
-This ensures the operator can actually fix detected anomalies.
-
-The anomaly detection goals are configured in the `spec.cruiseControl.config.anomaly.detection.goals` field of the `Kafka` custom resource.
-The template must include all these goals to ensure the auto-generated rebalance proposal addresses all detected violations.
-
-For example:
-
-[source,yaml]
-----
-apiVersion: {KafkaApiVersion}
-kind: Kafka
-metadata:
-  name: my-cluster
-spec:
-  cruiseControl:
-    config:
-      anomaly.detection.goals: >
-        com.linkedin.kafka.cruisecontrol.analyzer.goals.RackAwareGoal,
-        com.linkedin.kafka.cruisecontrol.analyzer.goals.ReplicaCapacityGoal,
-        com.linkedin.kafka.cruisecontrol.analyzer.goals.DiskCapacityGoal,
-        com.linkedin.kafka.cruisecontrol.analyzer.goals.DiskUsageDistributionGoal
-    autoRebalance:
-      - mode: imbalance
-        template:
-          name: my-cluster-imbalance-template
-----
-
-The `my-cluster-imbalance-template` KafkaRebalance resource must include all four goals listed in `anomaly.detection.goals`.
-
-If your template is missing goals that Cruise Control monitors for anomalies, the operator sets a warning condition on the `Kafka` CR:
+If the template is missing any of the anomaly detection goals, the operator sets a warning condition on the `Kafka` CR and auto-rebalance is blocked:
 
 [source,yaml]
 ----
@@ -192,9 +162,9 @@ status:
         message: "Anomaly detection goals [ReplicaCapacityGoal] are missing from template 'my-cluster-imbalance-template'. Add the missing goals to the template."
 ----
 
-To fix template goal validation issues:
+To fix this:
 * Add the missing goals to your template, or
-* Update the anomaly detection goals configuration to remove goals you don't want monitored
+* Reduce the `anomaly.detection.goals` configuration to only the goals you want both monitored and fixed
 
 [id="maintenance-time-windows-{context}"]
 == Maintenance time windows
@@ -228,7 +198,6 @@ spec:
 * Cruise Control continuously detects anomalies based on its anomaly detection interval
 * When anomalies are detected outside maintenance windows, the operator does not trigger rebalancing
 * When an anomaly is detected during a maintenance window, the operator gets the detected anomaly and then triggers rebalancing.
-* Scale-up and scale-down auto-rebalancing operations ignore maintenance windows and execute immediately
 
 [id="monitoring-auto-rebalance-status-{context}"]
 == Monitoring auto-rebalance status
@@ -255,7 +224,7 @@ When multiple rebalancing operations are requested, the operator follows these p
 2. Scale-up operations execute after scale-down completes
 3. Imbalance rebalancing executes after all scaling operations complete
 
-If you scale the cluster while imbalance rebalancing is active, the imbalance rebalance will be stopped and the scaling rebalance will begin instead.
+If you scale the cluster while rebalance on imbalance is active, the imbalance rebalance will be stopped and the scaling rebalance will begin instead.
 
 [id="generated-kafkarebalance-resources-{context}"]
 == Generated KafkaRebalance resources
@@ -282,18 +251,13 @@ spec:
 
 The generated resource uses `mode: full` to rebalance all brokers in the cluster and includes a finalizer to prevent deletion while rebalancing is active.
 The goals are inherited from the template specified in the auto-rebalance configuration.
-The resource is automatically approved and executed, then deleted after completion or failure.
+The resource will go through the complete flow of `KafkaRebalance` custom resource i.e. a proposal is requested to Cruise Control, and then it's automatically approved to be executed.
 
 [id="tracking-rebalance-completion-{context}"]
 == Tracking rebalance completion
 
 The operator tracks rebalance completion times to avoid duplicate rebalancing for already-fixed anomalies.
 This information is stored in a `ConfigMap` named `<cluster-name>-auto-rebalance-imbalance-tracker`.
-
-[id="rebalancing-tracker-configmap-{context}"]
-=== Rebalancing tracker ConfigMap
-
-The operator automatically creates and maintains a `ConfigMap` to track completion times:
 
 [source,yaml]
 ----
@@ -313,8 +277,8 @@ data:
   lastRebalanceCompletionTime: "2026-12-01T14:35:22.123456Z"
 ----
 
-This ConfigMap tracks when the last auto-rebalance on imbalance completed successfully.
-It is created automatically when the first auto-rebalance on imbalance KafkaRebalance resource reaches `Ready` state.
+This ConfigMap tracks when the last auto/manual rebalance on imbalance completed successfully.
+It is created automatically when any KafkaRebalance resource reaches `Ready` state.
 It is updated with a new timestamp each time an auto/manual rebalance completes(Ready or NotReady state).
 
 When Cruise Control detects a goal violation, the operator compares the detection time with the `lastRebalanceCompletionTime`.
@@ -328,12 +292,12 @@ The ConfigMap has the Kafka resource as its owner, so it is automatically delete
 The operator checks for actively executing rebalances before creating new ones.
 A rebalance is considered "active" if any `KafkaRebalance` resource is in the `Rebalancing` state (partition movements are currently executing).
 
-Manual rebalances in earlier states (`New`, `PendingProposal`, `ProposalReady`) are ignored, allowing auto-rebalance on imbalance to proceed.
+Rebalances in earlier states (`New`, `PendingProposal`, `ProposalReady`) are ignored, allowing auto-rebalance on imbalance to proceed.
 
 When a manual `KafkaRebalance` is active:
 
-* If in `Rebalancing` state - The operator skips auto-rebalance and triggers new rebalance in the next detection cycle if violation still exists.
-* If in earlier states - The operator proceeds with auto-rebalance on imbalance (manual rebalance can be abandoned)
+* If in `Rebalancing` state - The operator skips auto-rebalance and will potentially trigger a new rebalance in the next reconciliation, if violation still exists.
+* If in earlier states (`New`, `PendingProposal`, `ProposalReady`) - The operator proceeds with auto-rebalance on imbalance. The manual `KafkaRebalance` is left untouched and not deleted, the user can handle it separately.
 * If completed - The completion time of rebalances is tracked and used to prevent duplicate rebalancing (for example if the anomaly was detected during the processing of a manual rebalance).
 
 [id="handling-unfixable-goals-{context}"]
@@ -389,7 +353,8 @@ You can stop a running auto-rebalance on imbalance by applying the `strimzi.io/r
 kubectl -n <namespace> annotate kafkarebalance <cluster>-auto-rebalancing-imbalance strimzi.io/rebalance=stop --overwrite
 ----
 
-When a rebalance is stopped in between, Cruise Control will complete the current batch of partition moves in progress which means that the already completed partition movements are not rolled back. The `KafkaRebalance` resource is then deleted and the auto-rebalance state transitions back to `Idle`
+When a rebalance is stopped in between, Cruise Control will complete the current batch of partition moves in progress which means that the already completed partition movements are not rolled back.
+The `KafkaRebalance` resource is then deleted and the auto-rebalance state transitions back to `Idle`.
 
 **Important:** Removing the `imbalance` mode does **not** cancel an active rebalance in progress.
 If a rebalance is currently running (state = `RebalanceOnImbalance`), it will continue to completion.
@@ -412,7 +377,6 @@ The operator exposes the following metrics for auto-rebalance on imbalance:
 * **`strimzi_kafka_rebalance_resource_info`** - Resource information metric (from kube-state-metrics)
   - Tracks `KafkaRebalance` resources, including auto-generated ones
   - **Labels**: `mode` (the rebalance mode: `full` for imbalance, `add-brokers`, `remove-brokers`), `template` (template name if used)
-  - Allows filtering to track only auto-rebalance on imbalance operations vs. manual or scaling rebalances
 
 === Example monitoring queries
 
