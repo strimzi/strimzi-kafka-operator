@@ -10,9 +10,6 @@
 The auto-rebalance on imbalance feature enables the Strimzi Cluster Operator to automatically rebalance Kafka clusters when imbalances are detected through Cruise Control's anomaly detection.
 This feature reduces operational overhead by eliminating the need for manual monitoring and rebalancing operations.
 
-[id="feature-motivation-{context}"]
-.Motivation
-
 In distributed systems like Kafka, clusters can become imbalanced due to:
 
 * Uneven partition distribution across brokers
@@ -23,9 +20,6 @@ In distributed systems like Kafka, clusters can become imbalanced due to:
 
 Previously, addressing these imbalances required manual intervention from administrators by creating a `KafkaRebalance` custom resource.
 The auto-rebalance on imbalance feature automates this process, ensuring clusters maintain optimal health and performance.
-
-[id="feature-characteristics-{context}"]
-.Feature characteristics
 
 The feature is completely opt-in. It's only active when you explicitly enable the `imbalance` mode in the `spec.cruiseControl.autoRebalance` configuration.
 
