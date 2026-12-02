@@ -25,5 +25,5 @@ The feature is completely opt-in. It's only active when you explicitly enable th
 Auto-rebalance on imbalance respects maintenance time windows, allowing you to schedule automatic rebalancing during low-traffic periods.
 For configuration details, see xref:maintenance-time-windows-{context}[Configuring maintenance windows].
 
-include::../../modules/cruise-control/proc-auto-rebalance-on-imbalance.adoc[leveloffset=+1]
 include::../../modules/cruise-control/con-auto-rebalance-on-imbalance.adoc[leveloffset=+1]
+include::../../modules/cruise-control/con-auto-rebalance-on-imbalance-configuration.adoc[leveloffset=+1]

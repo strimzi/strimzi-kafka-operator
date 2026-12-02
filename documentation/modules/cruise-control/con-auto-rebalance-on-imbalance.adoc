@@ -40,12 +40,12 @@ You can monitor the auto-rebalance status by checking the `Kafka` custom resourc
 
 [source,shell]
 ----
-kubectl get kafka my-cluster -o yaml
+kubectl get kafka <kafka_cluster_name> -n <namespace> -o jsonpath='{.status.autoRebalance}'
 ----
 
 The output will show the current auto-rebalance status:
 
-[source,yaml]
+[source,yaml,subs="attributes+"]
 ----
 status:
   autoRebalance:
@@ -71,7 +71,7 @@ When auto-rebalance on imbalance is triggered, the operator automatically create
 [id="example-generated-kafkarebalance-{context}"]
 .Example generated KafkaRebalance
 
-[source,yaml]
+[source,yaml,subs="attributes+"]
 ----
 apiVersion: {KafkaRebalanceApiVersion}
 kind: KafkaRebalance
@@ -79,12 +79,14 @@ metadata:
   name: my-cluster-auto-rebalancing-imbalance
   labels:
     strimzi.io/cluster: my-cluster
+  annotations:
+    strimzi.io/rebalance-auto-approval: "true"
   finalizers:
     - strimzi.io/auto-rebalancing
 spec:
   mode: full
   goals:
-   # goals inherited from the template
+    # goals inherited from the template
 ----
 
 The generated resource uses `mode: full` to rebalance all brokers in the cluster and includes a finalizer to prevent deletion while rebalancing is active.
@@ -97,7 +99,7 @@ The resource will go through the complete flow of `KafkaRebalance` custom resour
 The operator tracks rebalance completion times to avoid duplicate rebalancing for already-fixed anomalies.
 This information is stored in a `ConfigMap` named `<cluster-name>-auto-rebalance-imbalance-tracker`.
 
-[source,yaml]
+[source,yaml,subs="attributes+"]
 ----
 apiVersion: v1
 kind: ConfigMap
@@ -115,9 +117,9 @@ data:
   lastRebalanceCompletionTime: "2026-12-01T14:35:22.123456Z"
 ----
 
-This `ConfigMap` tracks when the last auto/manual rebalance on imbalance completed successfully.
-It is created automatically when any `KafkaRebalance` resource reaches `Ready` state.
-It is updated with a new timestamp each time an auto/manual rebalance completes (`Ready` or `NotReady` state).
+This `ConfigMap` records when the last rebalance for the cluster finished.
+The operator writes the timestamp whenever any `KafkaRebalance` resource for the cluster, manual or automatic and in any mode, moves to the `Ready`, `NotReady` or `Stopped` state.
+The `ConfigMap` is created the first time this happens, even if the `imbalance` mode is not enabled.
 
 When Cruise Control detects a goal violation, the operator compares the detection time with the `lastRebalanceCompletionTime`.
 If the violation was detected after the last completion time, it triggers a new rebalance.
