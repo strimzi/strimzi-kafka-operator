@@ -51,7 +51,7 @@ class KafkaConnectApiImpl implements KafkaConnectApi {
 
     public KafkaConnectApiImpl() {
         this.httpClient = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
 
