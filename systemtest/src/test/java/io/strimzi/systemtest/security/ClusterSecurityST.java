@@ -22,7 +22,7 @@ import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityEncryptio
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListenerBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceState;
-import io.strimzi.kafka.config.model.Scope;
+import io.strimzi.api.kafka.model.user.acl.StrimziAclOperation;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.systemtest.AbstractST;
@@ -128,7 +128,8 @@ class ClusterSecurityST extends AbstractST {
                         .editSpec()
                             .editKafka()
                                 .withNewKafkaAuthorizationSimple()
-                                    .withSuperUsers("ANONYMOUS") // Required for the scraper pod => tracked in https://github.com/strimzi/strimzi-kafka-operator/issues/13112
+                                    // Internal components use the anonymous principal when internal authentication is disabled.
+                                    .withSuperUsers(authentication == ClusterSecurityAuthenticationType.NONE ? List.of("ANONYMOUS") : List.of())
                                 .endKafkaAuthorizationSimple()
                                 .withListeners(
                                     new GenericKafkaListenerBuilder()
@@ -147,13 +148,22 @@ class ClusterSecurityST extends AbstractST {
                                         .build())
                             .endKafka()
                         .endSpec()
-                        .build(),
-                ScraperTemplates.scraperPod(testStorage.getNamespaceName(), testStorage.getScraperName()).build()
-        );
+                        .build());
         KubeResourceManager.get().createResourceWithWait(
+                KafkaUserTemplates.tlsUser(testStorage.getNamespaceName(), testStorage.getScraperName(), testStorage.getClusterName())
+                    .editSpec()
+                        .withNewKafkaUserAuthorizationSimple()
+                            .addNewAcl()
+                                .withNewAclRuleClusterResource().endAclRuleClusterResource()
+                                .withOperations(StrimziAclOperation.DESCRIBECONFIGS)
+                            .endAcl()
+                        .endKafkaUserAuthorizationSimple()
+                    .endSpec().build(),
                 KafkaUserTemplates.tlsUserWithAuthorization(testStorage).build(),
                 KafkaTopicTemplates.topic(testStorage.getNamespaceName(), testStorage.getTopicName(), testStorage.getClusterName(), 3, 3, 2).build()
         );
+        KubeResourceManager.get().createResourceWithWait(ScraperTemplates.tlsScraperPod(testStorage.getNamespaceName(),
+                testStorage.getScraperName(), testStorage.getClusterName(), testStorage.getScraperName()).build());
 
         // Assert security status
         ClusterSecuritySTUtils.assertClusterSecurityStatus(testStorage, encryption, authentication);
@@ -181,9 +191,10 @@ class ClusterSecurityST extends AbstractST {
                 "log.message.timestamp.type", "LogAppendTime");
         assertThat(KafkaUtils.verifyCrDynamicConfiguration(testStorage.getNamespaceName(), testStorage.getClusterName(),
                 "log.message.timestamp.type", "LogAppendTime"), is(true));
-        assertThat(KafkaUtils.verifyPodDynamicConfiguration(testStorage.getNamespaceName(), testStorage.getClusterName(),
-                PodUtils.getPodNameByPrefix(testStorage.getNamespaceName(), testStorage.getScraperName()), Scope.CLUSTER_WIDE.toString(),
-                "log.message.timestamp.type", "LogAppendTime"), is(true));
+        KafkaUtils.waitForClusterWideConfiguration(testStorage.getNamespaceName(),
+                PodUtils.getPodNameByPrefix(testStorage.getNamespaceName(), testStorage.getScraperName()),
+                KafkaResources.tlsBootstrapAddress(testStorage.getClusterName()), "log.message.timestamp.type", "LogAppendTime",
+                "--command-config", ScraperTemplates.TLS_CLIENT_CONFIG);
         assertThat("Controller pods rolled after a dynamic configuration update",
                 PodUtils.podSnapshot(testStorage.getNamespaceName(), testStorage.getControllerSelector()), is(controllerPods));
         assertThat("Broker pods rolled after a dynamic configuration update",
