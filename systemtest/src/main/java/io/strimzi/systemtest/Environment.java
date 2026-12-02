@@ -191,7 +191,7 @@ public class Environment {
 
     public static final String KAFKA_TIERED_STORAGE_BASE_IMAGE_DEFAULT = STRIMZI_REGISTRY_DEFAULT + "/" + STRIMZI_ORG_DEFAULT + "/kafka:latest-kafka-" + ST_KAFKA_VERSION_DEFAULT;
     public static final String KAFKA_TIERED_STORAGE_CLASSPATH_DEFAULT = "/opt/kafka/plugins/tiered-storage/*";
-    public static final String BUILDAH_IMAGE_DEFAULT = "quay.io/containers/buildah:v1.41.4";
+    public static final String BUILDAH_IMAGE_DEFAULT = "quay.io/containers/buildah:v1.46.1";
 
     public static final String POSTGRES_IMAGE_DEFAULT = "docker.io/library/postgres:18.0";
 

@@ -91,14 +91,14 @@ public class ImageBuild {
                             .withArgs(
                                 "/bin/bash",
                                 "-ec",
-                                "buildah build --file=/workspace/Dockerfile --tag=" + imageName + " --storage-driver=overlay --tls-verify=false --build-arg=BASE_IMAGE=" + baseImage + " \n" +
+                                // The build context directory (/workspace) should be last in the command
+                                "buildah build --file=/workspace/Dockerfile --tag=" + imageName + " --storage-driver=overlay --tls-verify=false --build-arg=BASE_IMAGE=" + baseImage + " /workspace\n" +
                                 "buildah push --storage-driver=overlay --tls-verify=false " + imageName + "\n"
                             )
                             .withVolumeMounts(
                                 new VolumeMountBuilder()
                                         .withName(name)
-                                        .withSubPath("Dockerfile")
-                                        .withMountPath("/workspace/Dockerfile")
+                                        .withMountPath("/workspace")
                                         .build()
                             )
                         .endContainer()
