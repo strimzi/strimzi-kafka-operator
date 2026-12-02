@@ -55,16 +55,6 @@ status:
       - mode: imbalance
 ----
 
-**Rebalancing priorities:**
-
-When multiple rebalancing operations are requested, the operator follows these priority rules:
-
-1. Scale-down operations take the highest priority and will interrupt any in-progress rebalance for imbalance, if necessary
-2. Scale-up operations execute after scale-down completes
-3. Any imbalance related auto-rebalance executes after all scaling operations complete
-
-If you scale the cluster while auto-rebalance on imbalance feature is active, then the rebalance resource created to fix the imbalance will be stopped and the scaling rebalance will begin instead.
-
 [id="maintenance-window-behavior-{context}"]
 .Maintenance window behavior
 
@@ -199,6 +189,12 @@ The operator automatically retries failed rebalances in case the violation persi
 
 [id="scale-operation-interrupts-imbalance-{context}"]
 .Auto-rebalance interruption on cluster scaling
+
+When multiple rebalancing operations are requested, the operator follows these priority rules:
+
+1. Scale-down operations take the highest priority and will interrupt any in-progress rebalance for imbalance, if necessary
+2. Scale-up operations execute after scale-down completes
+3. Any imbalance related auto-rebalance executes after all scaling operations complete
 
 If a scale-down or scale-up operation is requested while an in-progress rebalance for imbalance is running:
 
