@@ -8,6 +8,7 @@ Configure the auto-rebalance on imbalance feature to enable Strimzi to automatic
 
 To enable the auto-rebalance on imbalance feature, add the `imbalance` mode to the `spec.cruiseControl.autoRebalance` configuration in your `Kafka` custom resource.
 
+[id="basic-configuration-{context}"]
 .Basic configuration
 
 The simplest way to enable auto-rebalance on imbalance is to add the mode without a rebalance template.
@@ -28,6 +29,7 @@ spec:
       - mode: imbalance
 ----
 
+[id="configuration-with-template-{context}"]
 .Configuration with rebalance template
 
 For more control over the rebalancing behavior, you can reference a `KafkaRebalance` template resource.
@@ -50,6 +52,7 @@ spec:
           name: my-cluster-imbalance-template
 ----
 
+[id="creating-rebalance-template-{context}"]
 .Creating a rebalance template
 
 A `KafkaRebalance` template is a special resource marked with the `strimzi.io/rebalance-template: "true"` annotation.
@@ -73,12 +76,13 @@ spec:
     - DiskUsageDistributionGoal
 ----
 
-The template must include all anomaly detection goals to ensure the rebalance addresses detected violations.
+The template must include all anomaly detection goals to ensure that rebalance addresses all the detected violations.
 
+[id="template-goal-validation-{context}"]
 .Template goal validation
 
-When using a rebalance template, the operator validates that the template's goals are a superset of the anomaly detection goals configured in `spec.cruiseControl.config.anomaly.detection.goals`.
-This ensures the rebalance can actually fix all detected violations.
+When using a rebalance template, the operator validates that the template's goals are a superset of the anomaly detection goals configured via the `anomaly.detection.goals` parameter within the `spec.cruiseControl.config` field in your `Kafka` custom resource.
+This ensures the auto-rebalance can actually fix all detected violations.
 
 By default, Cruise Control monitors these goals:
 
@@ -114,7 +118,7 @@ spec:
           name: my-cluster-imbalance-template
 ----
 
-If the template is missing any of the anomaly detection goals, the operator sets a warning condition on the `Kafka` CR and auto-rebalance is blocked:
+If the template is missing any of the anomaly detection goals, the operator sets a warning condition on the `Kafka` custom resource and auto-rebalance is blocked:
 
 [source,yaml]
 ----
@@ -129,16 +133,14 @@ status:
 ----
 
 To fix this:
+
 * Add the missing goals to your template, or
 * Reduce the `anomaly.detection.goals` configuration to only the goals you want both monitored and fixed
 
 [id="maintenance-time-windows-{context}"]
-.Maintenance time windows
-
-Auto-rebalance on imbalance respects maintenance time windows, allowing you to control when rebalancing occurs.
-
 .Configuring maintenance windows
 
+Auto-rebalance on imbalance respects maintenance time windows, allowing you to control when rebalancing occurs.
 Add maintenance time windows to your `Kafka` custom resource using cron expressions (UTC timezone):
 
 [source,yaml]
@@ -165,15 +167,15 @@ spec:
 To stop a running auto-rebalance on imbalance, apply the `strimzi.io/rebalance=stop` annotation to the generated `KafkaRebalance` resource named `<cluster-name>-auto-rebalancing-imbalance`.
 For more details on stopping a rebalance, see xref:proc-stopping-cluster-rebalance-{context}[Stopping a cluster rebalance].
 
-**Important:** Removing the `imbalance` mode does **not** cancel an active rebalance in progress.
-If a rebalance is currently running (state = `RebalanceOnImbalance`), it will continue to completion.
-The mode removal only prevents new rebalances from being triggered after the current one completes.
+**Important:** Removing the `imbalance` mode does **not** cancel an active auto-rebalance in progress.
+If an auto-rebalance is currently running, it will continue to completion.
+The mode removal only prevents new auto-rebalances from being triggered after the current one completes.
 
 [id="handling-unfixable-goals-{context}"]
 .Handling unfixable goals
 
 When Cruise Control detects goal violations that contain unfixable goals (requiring infrastructure changes), the operator does not trigger rebalancing.
-The operator sets a warning condition on the `Kafka` CR:
+The operator sets a warning condition on the `Kafka` custom resource:
 
 [source,yaml]
 ----
