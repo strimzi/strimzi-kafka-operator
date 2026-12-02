@@ -232,7 +232,9 @@ public class CruiseControlClientImpl implements CruiseControlClient {
     @SuppressFBWarnings("SIC_INNER_SHOULD_BE_STATIC_ANON")
     private HttpClient buildHttpClient() {
         try {
-            HttpClient.Builder builder = HttpClient.newBuilder().executor(httpClientExecutor);
+            HttpClient.Builder builder = HttpClient.newBuilder()
+                    .executor(httpClientExecutor)
+                    .followRedirects(HttpClient.Redirect.NEVER);
             if (sslEnabled) {
                 // load the certificate chain to be trusted
                 CertificateFactory cf = CertificateFactory.getInstance("X.509");

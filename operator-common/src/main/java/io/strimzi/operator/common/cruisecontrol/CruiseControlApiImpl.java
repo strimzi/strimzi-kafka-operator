@@ -253,7 +253,8 @@ public class CruiseControlApiImpl implements CruiseControlApi {
 
     private static HttpClient buildHttpClient(boolean apiSslEnabled, Secret clusterCaCertSecret) {
         try {
-            HttpClient.Builder builder = HttpClient.newBuilder();
+            HttpClient.Builder builder = HttpClient.newBuilder()
+                    .followRedirects(HttpClient.Redirect.NEVER);
             if (apiSslEnabled) {
                 PemTrustSet pemTrustSet = new PemTrustSet(clusterCaCertSecret);
                 String trustManagerFactoryAlgorithm = TrustManagerFactory.getDefaultAlgorithm();
