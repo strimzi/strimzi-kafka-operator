@@ -9,6 +9,13 @@ The feature leverages Cruise Control's built-in anomaly detection capabilities c
 4. If all the violations are fixable and no other rebalancing operations are in progress, the operator automatically creates and executes a `KafkaRebalance` resource to fix the imbalance.
 5. The rebalance progresses through various states until completion. The operator tracks the rebalance completion times in a `ConfigMap` to avoid duplicate rebalancing operations. See xref:tracking-rebalance-completion-{context}[Tracking rebalance completion].
 
+[id="feature-not-enabled-{context}"]
+.When the feature is not enabled
+
+* Cruise Control's anomaly detector always runs and detects goal violations (default behavior of Cruise Control)
+* The Strimzi Cluster Operator does not query Cruise Control's anomaly detection endpoint for auto-rebalancing
+* No automatic `KafkaRebalance` resources are created in response to detected anomalies
+
 [id="detected-anomaly-types-{context}"]
 .Detected anomaly types
 
@@ -27,7 +34,7 @@ If a goal violation contains unfixable goals, manual intervention is required.
 See xref:handling-unfixable-goals-{context}[Handling unfixable goals] for more details.
 
 [id="monitoring-auto-rebalance-status-{context}"]
-.Monitoring auto-rebalance status
+.Checking auto-rebalance status
 
 You can monitor the auto-rebalance status by checking the `Kafka` custom resource's `status.autoRebalance` field:
 
@@ -156,7 +163,7 @@ The operator exposes the following metrics for auto-rebalance on imbalance:
   - The `mode` label indicates the rebalancing mode (`full`, `add-brokers`, `remove-brokers`). The `template` label indicates the name of the rebalancing template if used.
 
 [id="operator-crash-recovery-{context}"]
-.Recovery auto-rebalance on operator crash
+.Operator crash recovery
 
 If the Strimzi Cluster Operator crashes or restarts while a rebalance for imbalance is in progress, the operator will:
 
