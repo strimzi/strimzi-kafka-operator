@@ -38,3 +38,9 @@ include::../../modules/cruise-control/proc-tracking-cluster-rebalance.adoc[level
 include::../../modules/cruise-control/proc-stopping-cluster-rebalance.adoc[leveloffset=+1]
 
 include::../../modules/cruise-control/proc-fixing-problems-with-kafkarebalance.adoc[leveloffset=+1]
+
+include::../../modules/cruise-control/con-auto-rebalance-imbalance-overview.adoc[leveloffset=+1]
+
+include::../../modules/cruise-control/proc-auto-rebalance-on-imbalance.adoc[leveloffset=+2]
+
+include::../../modules/cruise-control/con-auto-rebalance-on-imbalance.adoc[leveloffset=+2]

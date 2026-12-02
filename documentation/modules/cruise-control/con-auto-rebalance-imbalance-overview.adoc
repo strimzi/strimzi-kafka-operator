@@ -1,17 +1,11 @@
 [id="con-auto-rebalance-imbalance-overview-{context}"]
-= Auto-rebalance on imbalance overview
-
-[IMPORTANT]
-====
-This feature is currently in *early access* and subject to change.
-Do not use in production clusters. Feedback and testing on non-production clusters are encouraged to help shape the final implementation.
-====
+= (Early Access) Auto-rebalance on imbalance overview
 
 The auto-rebalance on imbalance feature enables the Strimzi Cluster Operator to automatically rebalance Kafka clusters when imbalances are detected through Cruise Control's anomaly detection.
 This feature reduces operational overhead by eliminating the need for manual monitoring and rebalancing operations.
 
 [id="feature-motivation-{context}"]
-== Motivation
+.Motivation
 
 In distributed systems like Kafka, clusters can become imbalanced due to:
 
@@ -24,38 +18,16 @@ In distributed systems like Kafka, clusters can become imbalanced due to:
 Previously, addressing these imbalances required manual intervention from administrators by creating a `KafkaRebalance` custom resource.
 The auto-rebalance on imbalance feature automates this process, ensuring clusters maintain optimal health and performance.
 
-[id="how-it-works-{context}"]
-== How it works
-
-The feature leverages Cruise Control's built-in anomaly detection capabilities combined with Strimzi's control over rebalancing operations:
-
-1. The Strimzi Cluster Operator queries the Cruise Control's anomaly detection endpoint on each periodic reconciliation.
-2. If Cruise Control has detected any goal violations, the operator pulls that detected violation information through the endpoint. The response from Cruise Control categorizes violations into fixable and unfixable goals.
-3. The operator then uses the response to determine if the rebalance needs to be triggered or not.
-4. If all the violations are fixable and no other rebalancing operations are in progress, the operator automatically creates and executes a `KafkaRebalance` resource to fix the imbalance.
-5. The rebalance progresses through various states until completion. The operator tracks the rebalance completion times in a ConfigMap to avoid duplicate rebalancing operations. See xref:tracking-rebalance-completion-{context}[Tracking rebalance completion].
-
-[id="key-concepts-{context}"]
-== Key concepts
-
-[id="anomaly-detection-concept-{context}"]
-=== Anomaly detection
-
-Cruise Control's anomaly detector runs continuously and identifies cluster problems by comparing current cluster state against configured optimization goals and capacity limits.
-It categorizes violations as fixable or unfixable based on whether they can be resolved through partition leadership changes or reassignment to different host brokers.
-
-[id="feature-characteristics-{context}"]
-== Feature characteristics
-
-=== Opt-in feature
+.Opt-in feature
 
 The feature is completely opt-in. It's only active when you explicitly enable the `imbalance` mode in the `spec.cruiseControl.autoRebalance` configuration.
 
 When the feature is not enabled:
+
 * Cruise Control's anomaly detector always runs and detects goal violations (default behavior of Cruise Control)
 * The Strimzi Cluster Operator does not query Cruise Control's anomaly detection endpoint for auto-rebalancing
 * No automatic `KafkaRebalance` resources are created in response to detected anomalies
 
-=== Maintenance-aware
+.Maintenance-aware
 
 Auto-rebalance on imbalance respects maintenance time windows, allowing you to schedule rebalancing during low-traffic periods.
