@@ -130,7 +130,7 @@ public class CertManagerST extends AbstractST {
     void testCertManagerClusterCa() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
 
-        SetupCertManager.createIssuerAndCaSecret(testStorage.getClusterName());
+        SetupCertManager.createCaSecretAndIssuer(testStorage.getClusterName());
         final String certManagerCaCertSubjectDn = createOrUpdateUserProvidedCaCertSecret(testStorage.getNamespaceName(), testStorage.getClusterName());
 
         KubeResourceManager.get().createResourceWithWait(
@@ -387,7 +387,7 @@ public class CertManagerST extends AbstractST {
         KubeResourceManager.get().createResourceWithWait(KafkaUserTemplates.tlsUser(testStorage).build());
 
         //Switch from Strimzi to cert-manager
-        SetupCertManager.createIssuerAndCaSecret(testStorage.getClusterName());
+        SetupCertManager.createCaSecretAndIssuer(testStorage.getClusterName());
         final String certManagerCaCertSubjectDn = createOrUpdateUserProvidedCaCertSecret(testStorage.getNamespaceName(), testStorage.getClusterName());
 
         Map<String, String> controllerPodSnapshot = PodUtils.podSnapshot(
@@ -551,7 +551,7 @@ public class CertManagerST extends AbstractST {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
 
         // Deploy with cert-manager cluster CA
-        SetupCertManager.createIssuerAndCaSecret(testStorage.getClusterName());
+        SetupCertManager.createCaSecretAndIssuer(testStorage.getClusterName());
         final String certManagerCaCertSubjectDn = createOrUpdateUserProvidedCaCertSecret(testStorage.getNamespaceName(), testStorage.getClusterName());
 
         KubeResourceManager.get().createResourceWithWait(
@@ -871,7 +871,7 @@ public class CertManagerST extends AbstractST {
         final String namespace = testStorage.getNamespaceName();
 
         // Create user-provided CA cert Secret for Strimzi
-        SetupCertManager.createIssuerAndCaSecret(testStorage.getClusterName());
+        SetupCertManager.createCaSecretAndIssuer(testStorage.getClusterName());
         createOrUpdateUserProvidedCaCertSecret(namespace, testStorage.getClusterName());
 
         // Deploy Kafka cluster with cert-manager
@@ -1221,7 +1221,7 @@ public class CertManagerST extends AbstractST {
         final String namespace = testStorage.getNamespaceName();
 
         // Create user-provided CA cert Secret for Strimzi
-        SetupCertManager.createIssuerAndCaSecret(testStorage.getClusterName());
+        SetupCertManager.createCaSecretAndIssuer(testStorage.getClusterName());
         createOrUpdateUserProvidedCaCertSecret(namespace, testStorage.getClusterName());
 
         // Deploy Kafka cluster with cert-manager

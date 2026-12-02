@@ -133,9 +133,7 @@ public class SetupCertManager {
                 .build();
 
         LOGGER.info("Creating SelfSigned ClusterIssuer '{}'", SELF_SIGNED_ISSUER_NAME);
-        KubeResourceManager.get().kubeClient().getClient()
-                .resources(ClusterIssuer.class, ClusterIssuerList.class)
-                .resource(selfSignedIssuer).create();
+        KubeResourceManager.get().createResourceWithWait(selfSignedIssuer);
         KubeResourceManager.get().pushToStack(new ResourceItem<>(() ->
                 KubeResourceManager.get().kubeClient().getClient()
                         .resources(ClusterIssuer.class, ClusterIssuerList.class)
@@ -154,7 +152,7 @@ public class SetupCertManager {
      *
      * @param clusterName Cluster name to use as prefix for resources
      */
-    public static void createIssuerAndCaSecret(String clusterName) {
+    public static void createCaSecretAndIssuer(String clusterName) {
         String caCertificateName = CertManagerUtils.getCaCertificate(clusterName);
         String caSecretName = CertManagerUtils.getCaSecretName(clusterName);
         String caClusterIssuerName = CertManagerUtils.getCaClusterIssuer(clusterName);
@@ -211,9 +209,7 @@ public class SetupCertManager {
                 .build();
 
         LOGGER.info("Creating ClusterIssuer '{}'", caClusterIssuerName);
-        KubeResourceManager.get().kubeClient().getClient()
-                .resources(ClusterIssuer.class, ClusterIssuerList.class)
-                .resource(caIssuer).create();
+        KubeResourceManager.get().createResourceWithWait(caIssuer);
         KubeResourceManager.get().pushToStack(new ResourceItem<>(() ->
                 KubeResourceManager.get().kubeClient().getClient()
                         .resources(ClusterIssuer.class, ClusterIssuerList.class)
