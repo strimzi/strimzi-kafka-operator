@@ -19,7 +19,7 @@ The feature leverages Cruise Control's built-in anomaly detection capabilities c
 [id="detected-anomaly-types-{context}"]
 .Detected anomaly types
 
-Cruise Control can detect various types of anomalies, but the auto-rebalance on imbalance feature currently supports only **goal violations** that can be fixed through partition leadership changes or reassignment. Other anomaly types, such as broker failures and disk failures, require manual intervention.
+Cruise Control can detect various types of anomalies, but the auto-rebalance on imbalance feature currently supports only **goal violations** that can be fixed through partition leadership changes or reassignment. Other anomaly types, such as broker failures and disk failures are not supported.
 
 [id="fixable-vs-unfixable-goals-{context}"]
 .Fixable vs unfixable goals
