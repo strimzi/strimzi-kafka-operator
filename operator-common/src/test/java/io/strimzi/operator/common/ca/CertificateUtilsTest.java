@@ -316,10 +316,23 @@ class CertificateUtilsTest {
     @Test
     @DisplayName("When the CA chain contains an expired intermediate cert then validateCaCertChain reports the expiration as the reason")
     public void testValidateCaCertChainWithExpiredIntermediate() throws IOException {
+        OpenSslCertIssuer ssl = new OpenSslCertIssuer();
         Instant now = Instant.now();
-        String combinedPem = generateCaChainWithIntermediate("ExpiredIntermediateCn", now.minus(2, ChronoUnit.DAYS), now.minus(1, ChronoUnit.DAYS));
 
-        Map<String, String> expiredCert = Map.of("ca.crt", combinedPem);
+        File rootKey = createTempFile("key-", ".key");
+        File rootCert = createTempFile("crt-", ".crt");
+        File intermediateKey = createTempFile("key-", ".key");
+        File intermediateCert = createTempFile("crt-", ".crt");
+
+        StrimziSubject rootSubject = new StrimziSubject.Builder().withCommonName("RootCn").withOrganizationName("MyOrganization").build();
+        ssl.generateRootCaCert(rootSubject, rootKey, rootCert, toUtcDateTime(now), toUtcDateTime(now.plus(2, ChronoUnit.HOURS)), 1, 2048);
+
+        // The intermediate cert expired yesterday
+        StrimziSubject intermediateSubject = new StrimziSubject.Builder().withCommonName("ExpiredIntermediateCn").withOrganizationName("MyOrganization").build();
+        ssl.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject, intermediateKey, intermediateCert,
+                toUtcDateTime(now.minus(2, ChronoUnit.DAYS)), toUtcDateTime(now.minus(1, ChronoUnit.DAYS)), 0, 2048);
+
+        Map<String, String> expiredCert = Map.of("ca.crt", combineToBase64Pem(intermediateCert, rootCert));
         Exception exception = assertThrows(RuntimeException.class, () -> CertificateUtils.validateCaCertChain(Reconciliation.DUMMY_RECONCILIATION, Ca.CaRole.CLUSTER_CA, expiredCert));
         assertThat(exception.getMessage(), startsWith("User supplied Cluster CA cert chain ca.crt is not valid."));
         assertThat(exception.getMessage(), containsString("CN=ExpiredIntermediateCn"));
@@ -331,10 +344,23 @@ class CertificateUtilsTest {
     @Test
     @DisplayName("When the CA chain contains an intermediate cert which is not valid yet then validateCaCertChain reports it as the reason")
     public void testValidateCaCertChainWithNotYetValidIntermediate() throws IOException {
+        OpenSslCertIssuer ssl = new OpenSslCertIssuer();
         Instant now = Instant.now();
-        String combinedPem = generateCaChainWithIntermediate("NotYetValidIntermediateCn", now.plus(1, ChronoUnit.DAYS), now.plus(2, ChronoUnit.DAYS));
 
-        Map<String, String> notYetValidCert = Map.of("ca.crt", combinedPem);
+        File rootKey = createTempFile("key-", ".key");
+        File rootCert = createTempFile("crt-", ".crt");
+        File intermediateKey = createTempFile("key-", ".key");
+        File intermediateCert = createTempFile("crt-", ".crt");
+
+        StrimziSubject rootSubject = new StrimziSubject.Builder().withCommonName("RootCn").withOrganizationName("MyOrganization").build();
+        ssl.generateRootCaCert(rootSubject, rootKey, rootCert, toUtcDateTime(now), toUtcDateTime(now.plus(2, ChronoUnit.HOURS)), 1, 2048);
+
+        // The intermediate cert is valid only from tomorrow
+        StrimziSubject intermediateSubject = new StrimziSubject.Builder().withCommonName("NotYetValidIntermediateCn").withOrganizationName("MyOrganization").build();
+        ssl.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject, intermediateKey, intermediateCert,
+                toUtcDateTime(now.plus(1, ChronoUnit.DAYS)), toUtcDateTime(now.plus(2, ChronoUnit.DAYS)), 0, 2048);
+
+        Map<String, String> notYetValidCert = Map.of("ca.crt", combineToBase64Pem(intermediateCert, rootCert));
         Exception exception = assertThrows(RuntimeException.class, () -> CertificateUtils.validateCaCertChain(Reconciliation.DUMMY_RECONCILIATION, Ca.CaRole.CLUSTER_CA, notYetValidCert));
         assertThat(exception.getMessage(), startsWith("User supplied Cluster CA cert chain ca.crt is not valid."));
         assertThat(exception.getMessage(), containsString("CN=NotYetValidIntermediateCn"));
@@ -575,43 +601,6 @@ class CertificateUtilsTest {
         }
 
         return Base64.getEncoder().encodeToString(pem.toString().getBytes(StandardCharsets.US_ASCII));
-    }
-
-    /**
-     * Generates a Base64 encoded CA chain in the correct order, with a valid root cert and an intermediate cert
-     * with the given validity period.
-     *
-     * @param intermediateCn    Common name of the intermediate cert
-     * @param notBefore         Start of the validity period of the intermediate cert
-     * @param notAfter          End of the validity period of the intermediate cert
-     *
-     * @return  Base64 encoded PEM with the intermediate cert followed by the root cert
-     */
-    private String generateCaChainWithIntermediate(String intermediateCn, Instant notBefore, Instant notAfter) throws IOException {
-        OpenSslCertIssuer ssl = new OpenSslCertIssuer();
-
-        File rootKey = createTempFile("key-", ".key");
-        File rootCert = createTempFile("crt-", ".crt");
-        File intermediateKey = createTempFile("key-", ".key");
-        File intermediateCert = createTempFile("crt-", ".crt");
-
-        // Generate a valid root cert
-        Instant now = Instant.now();
-        StrimziSubject rootSubject = new StrimziSubject.Builder().withCommonName("RootCn").withOrganizationName("MyOrganization").build();
-        ssl.generateRootCaCert(rootSubject, rootKey, rootCert, toUtcDateTime(now), toUtcDateTime(now.plus(2, ChronoUnit.HOURS)), 1, 2048);
-
-        // Generate the intermediate cert with the given validity period
-        StrimziSubject intermediateSubject = new StrimziSubject.Builder().withCommonName(intermediateCn).withOrganizationName("MyOrganization").build();
-        ssl.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject, intermediateKey, intermediateCert, toUtcDateTime(notBefore), toUtcDateTime(notAfter), 0, 2048);
-
-        // Generate combined Pem file with the CA chain in the correct order
-        try (FileInputStream intCertFis = new FileInputStream(intermediateCert);
-             FileInputStream rootCertFis = new FileInputStream(rootCert)) {
-            String pem = String.join("\n",
-                    new String(intCertFis.readAllBytes(), StandardCharsets.US_ASCII),
-                    new String(rootCertFis.readAllBytes(), StandardCharsets.US_ASCII));
-            return Base64.getEncoder().encodeToString(pem.getBytes(StandardCharsets.US_ASCII));
-        }
     }
 
     private static ZonedDateTime toUtcDateTime(Instant instant) {
