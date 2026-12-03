@@ -15,6 +15,7 @@ runs:
         
         echo "COMMIT=$GITHUB_SHA" >> $GITHUB_ENV
         echo "TAG=$GITHUB_REF_NAME" >> $GITHUB_ENV
+        echo "STRIMZI_TEST_CLIENTS_DEFAULT_IMAGE=quay.io/strimzi-test-clients/test-clients:0.16.0-rc1-kafka-4.4.0" >> $GITHUB_ENV
         
         # Check if we're in a pull request context
         if [[ "${{ github.event.issue.pull_request }}" != "" && "${{ github.event.issue.pull_request }}" != "null" ]] || [[ "${{ github.event_name }}" == "pull_request" ]]; then
