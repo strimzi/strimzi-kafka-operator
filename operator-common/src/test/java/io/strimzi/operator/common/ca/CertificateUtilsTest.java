@@ -7,6 +7,7 @@ package io.strimzi.operator.common.ca;
 import io.strimzi.certs.OpenSslCertIssuer;
 import io.strimzi.certs.StrimziSubject;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.test.ReadWriteUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +15,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -22,10 +22,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -486,30 +486,13 @@ class CertificateUtilsTest {
 
     @Test
     @DisplayName("When a cert in the CA chain violates the name constraints of a CA cert above it then validateCaCertChain reports the name constraints violation")
-    public void testValidateCaCertChainWithInvalidName() throws IOException, InterruptedException {
-        OpenSslCertIssuer ssl = new OpenSslCertIssuer();
-        Instant now = Instant.now();
-        ZonedDateTime notBefore = toUtcDateTime(now);
-        ZonedDateTime notAfter = toUtcDateTime(now.plus(2, ChronoUnit.HOURS));
+    public void testValidateCaCertChainWithInvalidName() {
+        // Pre-generated chain valid for 100 years: IntermediateCn -> ConstrainedIntermediateCn -> RootCn. The constrained
+        // intermediate cert allows only subjects within O=AllowedOrganization below it, 
+        // but IntermediateCn has O=MyOrganization.
+        String chain = Objects.requireNonNull(ReadWriteUtils.readFileFromResources(getClass(), "invalid-name-chain.pem"));
 
-        File rootKey = createTempFile("key-", ".key");
-        File rootCert = createTempFile("crt-", ".crt");
-        File constrainedIntermediateKey = createTempFile("key-", ".key");
-        File constrainedIntermediateCert = createTempFile("crt-", ".crt");
-        File intermediateKey = createTempFile("key-", ".key");
-        File intermediateCert = createTempFile("crt-", ".crt");
-
-        StrimziSubject rootSubject = new StrimziSubject.Builder().withCommonName("RootCn").withOrganizationName("MyOrganization").build();
-        ssl.generateRootCaCert(rootSubject, rootKey, rootCert, notBefore, notAfter, 1, 2048);
-
-        // The constrained intermediate cert allows only subjects within O=AllowedOrganization below it
-        generateCaCertWithNameConstraints(rootKey, rootCert, "/O=MyOrganization/CN=ConstrainedIntermediateCn", constrainedIntermediateKey, constrainedIntermediateCert, "AllowedOrganization");
-
-        // The intermediate cert has O=MyOrganization => violates the name constraints of the constrained intermediate cert
-        StrimziSubject intermediateSubject = new StrimziSubject.Builder().withCommonName("IntermediateCn").withOrganizationName("MyOrganization").build();
-        ssl.generateIntermediateCaCert(constrainedIntermediateKey, constrainedIntermediateCert, intermediateSubject, intermediateKey, intermediateCert, notBefore, notAfter, 0, 2048);
-
-        Map<String, String> invalidNameCert = Map.of("ca.crt", combineToBase64Pem(intermediateCert, constrainedIntermediateCert, rootCert));
+        Map<String, String> invalidNameCert = Map.of("ca.crt", Base64.getEncoder().encodeToString(chain.getBytes(StandardCharsets.US_ASCII)));
         Exception exception = assertThrows(RuntimeException.class, () -> CertificateUtils.validateCaCertChain(Reconciliation.DUMMY_RECONCILIATION, Ca.CaRole.CLUSTER_CA, invalidNameCert));
         assertThat(exception.getMessage(), startsWith("User supplied Cluster CA cert chain ca.crt is not valid."));
         assertThat(exception.getMessage(), containsString("CN=IntermediateCn"));
@@ -543,45 +526,6 @@ class CertificateUtilsTest {
         assertThat(exception.getMessage(), containsString("CN=WeakKeyCn"));
         assertThat(exception.getMessage(), containsString(" or key size that is not allowed by the Java security configuration."));
         assertThat(exception.getMessage(), containsString("Reason: ALGORITHM_CONSTRAINED"));
-    }
-
-    /**
-     * Generates a CA cert with name constraints which allow only the subjects within the given organization.
-     * OpenSslCertIssuer does not support name constraints, so OpenSSL is called directly.
-     *
-     * @param issuerKey                 Key of the issuer CA
-     * @param issuerCert                Cert of the issuer CA
-     * @param subject                   Subject of the new CA cert in the OpenSSL format (e.g. /O=MyOrganization/CN=MyCn)
-     * @param key                       File where the key of the new CA cert will be stored
-     * @param cert                      File where the new CA cert will be stored
-     * @param permittedOrganization     Organization which is permitted by the name constraints
-     */
-    private void generateCaCertWithNameConstraints(File issuerKey, File issuerCert, String subject, File key, File cert, String permittedOrganization) throws IOException, InterruptedException {
-        File csr = createTempFile("csr-", ".csr");
-        File extensions = createTempFile("ext-", ".cnf");
-        Files.writeString(extensions.toPath(), """
-                [constrained_ca]
-                basicConstraints = critical,CA:true
-                keyUsage = critical,keyCertSign,cRLSign
-                nameConstraints = critical,permitted;dirName:permitted_dn
-
-                [permitted_dn]
-                O = %s
-                """.formatted(permittedOrganization));
-
-        runOpenSsl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", key.getAbsolutePath(), "-subj", subject, "-out", csr.getAbsolutePath());
-        runOpenSsl("x509", "-req", "-in", csr.getAbsolutePath(), "-CA", issuerCert.getAbsolutePath(), "-CAkey", issuerKey.getAbsolutePath(),
-                "-set_serial", "1000", "-days", "1", "-sha256", "-extfile", extensions.getAbsolutePath(), "-extensions", "constrained_ca", "-out", cert.getAbsolutePath());
-    }
-
-    private void runOpenSsl(String... args) throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>();
-        command.add("openssl");
-        command.addAll(List.of(args));
-
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertEquals(0, process.waitFor(), "OpenSSL command " + command + " failed: " + output);
     }
 
     /**
