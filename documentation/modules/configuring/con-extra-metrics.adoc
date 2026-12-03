@@ -27,18 +27,22 @@ Enable Extra Metrics when you need to do the following:
 * Track consumer progress over time
 * Alert on slow consumers
 
-Enable Extra Metrics by adding an `extraMetrics` section to the `Kafka` custom resource.
-
-[source,yaml,subs="+attributes"]
+.Enable Extra Metrics by adding an `extraMetrics` section to the `Kafka` custom resource
+[source,yaml,subs=attributes+]
 ----
+apiVersion: {KafkaApiVersion}
+kind: Kafka
+metadata:
+  name: my-cluster
 spec:
-  # Extra Metrics (optional)
-  extraMetrics: {} # <1>
+  kafka:
+    # ...
+  extraMetrics:
+    # ...
 ----
-<1> An empty object enables Extra Metrics with default settings (collect all groups and topics).
 
 NOTE: `spec.kafkaExporter` is deprecated.
 Migrate to `spec.extraMetrics` by mapping your existing fields as described in xref:proc-extra-metrics-deploy-{context}[].
 
 For configuration details, metrics, and dashboards, see
-xref:con-metrics-kafka-exporter-lag-{context}[Consumer lag monitoring].
+xref:con-metrics-consumer-lag-{context}[Consumer lag monitoring].
