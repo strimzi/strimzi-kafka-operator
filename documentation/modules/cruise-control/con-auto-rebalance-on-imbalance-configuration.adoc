@@ -1,0 +1,216 @@
+[id="proc-auto-rebalance-on-imbalance-{context}"]
+= (Early Access) Configuring auto-rebalance on imbalance
+
+Configure the auto-rebalance on imbalance feature to enable Strimzi to automatically rebalance your Kafka cluster when Cruise Control detects goal violations.
+
+[id="enabling-auto-rebalance-imbalance-{context}"]
+.Enabling auto-rebalance on imbalance
+
+To enable the auto-rebalance on imbalance feature, add the `imbalance` mode to the `spec.cruiseControl.autoRebalance` configuration in your `Kafka` custom resource.
+
+[id="basic-configuration-{context}"]
+.Basic configuration
+
+The simplest way to enable auto-rebalance on imbalance is to add the mode without a rebalance template.
+This uses Cruise Control's default rebalancing configuration:
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: {KafkaApiVersion}
+kind: Kafka
+metadata:
+  name: my-cluster
+spec:
+  kafka:
+    # ... broker configuration
+  cruiseControl:
+    # ... cruise control configuration
+    autoRebalance:
+      - mode: imbalance
+----
+
+[id="configuration-with-template-{context}"]
+.Configuration with rebalance template
+
+For more control over the rebalancing behavior, you can reference a `KafkaRebalance` template resource.
+The template defines specific optimization goals and other rebalancing parameters to use when fixing detected anomalies:
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: {KafkaApiVersion}
+kind: Kafka
+metadata:
+  name: my-cluster
+spec:
+  kafka:
+    # ... broker configuration
+  cruiseControl:
+    # ... cruise control configuration
+    autoRebalance:
+      - mode: imbalance
+        template:
+          name: my-cluster-imbalance-template
+----
+
+[id="creating-rebalance-template-{context}"]
+.Creating a rebalance template
+
+A `KafkaRebalance` template is a special resource marked with the `strimzi.io/rebalance-template: "true"` annotation.
+When marked as a template, the operator does not execute the resource as a rebalancing request; instead, it uses the configuration as a template for generating automatic rebalancing resources.
+
+Create a template resource:
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: {KafkaRebalanceApiVersion}
+kind: KafkaRebalance
+metadata:
+  name: my-cluster-imbalance-template
+  annotations:
+    strimzi.io/rebalance-template: "true"
+spec:
+  goals:
+    - RackAwareGoal
+    - MinTopicLeadersPerBrokerGoal
+    - ReplicaCapacityGoal
+    - DiskCapacityGoal
+  skipHardGoalCheck: true
+----
+
+The template must include all anomaly detection goals to ensure that rebalance addresses all the detected violations.
+
+[id="template-goal-validation-{context}"]
+.Template goal validation
+
+When using a rebalance template, the operator validates that the template's goals are a superset of the anomaly detection goals configured via the `anomaly.detection.goals` parameter within the `spec.cruiseControl.config` field in your `Kafka` custom resource.
+This ensures the auto-rebalance can actually fix all detected violations.
+
+By default, Cruise Control monitors these goals:
+
+* `RackAwareGoal`
+* `MinTopicLeadersPerBrokerGoal`
+* `ReplicaCapacityGoal`
+* `DiskCapacityGoal`
+
+If you customize the anomaly detection goals, the template must be updated to include all of them.
+In the following example, the `anomaly.detection.goals` is set to four goals, so `my-cluster-imbalance-template` must also include those four goals:
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: {KafkaApiVersion}
+kind: Kafka
+metadata:
+  name: my-cluster
+spec:
+  kafka:
+    # ... broker configuration
+  cruiseControl:
+    config:
+      anomaly.detection.goals: >
+        com.linkedin.kafka.cruisecontrol.analyzer.goals.RackAwareGoal,
+        com.linkedin.kafka.cruisecontrol.analyzer.goals.ReplicaCapacityGoal,
+        com.linkedin.kafka.cruisecontrol.analyzer.goals.DiskCapacityGoal,
+        com.linkedin.kafka.cruisecontrol.analyzer.goals.DiskUsageDistributionGoal
+    autoRebalance:
+      - mode: imbalance
+        template:
+          name: my-cluster-imbalance-template
+----
+
+If the template is missing any of the anomaly detection goals, the operator sets a warning condition on the `Kafka` custom resource and auto-rebalance is blocked:
+
+[source,yaml,subs="attributes+"]
+----
+status:
+  conditions:
+    - type: Warning
+      status: "True"
+      reason: InvalidRebalanceTemplateGoals
+      message: "Anomaly detection goals [ReplicaCapacityGoal] are missing from template 'my-cluster-imbalance-template'. Add the missing goals to the template."
+  autoRebalance:
+    state: Idle
+----
+
+To fix this:
+
+* Add the missing goals to your template, or
+* Reduce the `anomaly.detection.goals` configuration to only the goals you want both monitored and fixed
+
+[id="maintenance-time-windows-{context}"]
+.Configuring maintenance windows
+
+Auto-rebalance on imbalance respects maintenance time windows, allowing you to control when rebalancing occurs.
+Add maintenance time windows to your `Kafka` custom resource using cron expressions (UTC timezone):
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: {KafkaApiVersion}
+kind: Kafka
+metadata:
+  name: my-cluster
+spec:
+  kafka:
+    # ... broker configuration
+  maintenanceTimeWindows:
+    - "* * 2-4 * * ?"     # 2:00 AM - 4:59 AM UTC daily
+    - "* * 14-16 ? * FRI"   # 2:00 PM - 4:59 PM UTC on Fridays
+  cruiseControl:
+    # ... cruise control configuration
+    autoRebalance:
+      - mode: imbalance
+----
+
+[id="stopping-rebalance-{context}"]
+.Stopping a running rebalance
+
+To stop a running auto-rebalance on imbalance, apply the `strimzi.io/rebalance=stop` annotation to the generated `KafkaRebalance` resource named `<cluster-name>-auto-rebalancing-imbalance`.
+For more details on stopping a rebalance, see xref:proc-stopping-cluster-rebalance-{context}[Stopping a cluster rebalance].
+
+**Important:** Removing the `imbalance` mode does **not** cancel an active auto-rebalance in progress.
+If an auto-rebalance is currently running, it will continue to completion.
+The mode removal only prevents new auto-rebalances from being triggered after the current one completes.
+
+[id="handling-unfixable-goals-{context}"]
+.Handling unfixable goals
+
+When Cruise Control detects goal violations that contain unfixable goals (requiring infrastructure changes), the operator does not trigger rebalancing.
+The operator sets a warning condition on the `Kafka` custom resource:
+
+[source,yaml,subs="attributes+"]
+----
+status:
+  conditions:
+    - type: Warning
+      status: "True"
+      reason: AutoRebalanceOnImbalanceFailure
+      message: "Unfixable goal violations detected: [RackAwareGoal]. Auto-rebalance on imbalance is blocked until resolved."
+  autoRebalance:
+    state: Idle
+----
+
+Unfixable goals typically indicate infrastructure constraints:
+
+* **Insufficient racks** - `RackAwareGoal` cannot be satisfied
+* **Insufficient brokers** - `ReplicaCapacityGoal` cannot be satisfied
+* **Insufficient resources** - `CpuCapacityGoal`, `DiskCapacityGoal` cannot be satisfied
+
+To resolve unfixable goals, address the infrastructure constraints by adding more racks, brokers, or resources as needed.
+Once infrastructure is added, Cruise Control re-evaluates and auto-rebalance can trigger automatically.
+
+Alternatively, if you need to fix only the fixable goals, you can manually create a `KafkaRebalance` resource that excludes the unfixable goals:
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: {KafkaRebalanceApiVersion}
+kind: KafkaRebalance
+metadata:
+  name: manual-rebalance-skip-rack-goal
+  labels:
+    strimzi.io/cluster: my-cluster
+spec:
+  goals:
+    - ReplicaCapacityGoal
+    - DiskCapacityGoal
+    - DiskUsageDistributionGoal
+  skipHardGoalCheck: true
+----

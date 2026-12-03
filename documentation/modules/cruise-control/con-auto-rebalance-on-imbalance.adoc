@@ -1,0 +1,214 @@
+[id="how-auto-rebalance-imbalance-works-{context}"]
+= (Early Access) How auto-rebalance on imbalance works
+
+The feature leverages Cruise Control's built-in anomaly detection capabilities combined with Strimzi's control over rebalancing operations:
+
+1. The Strimzi Cluster Operator queries the Cruise Control's anomaly detection endpoint on each periodic reconciliation.
+2. If Cruise Control has detected any goal violations, the operator pulls that detected violation information through the endpoint. The response from Cruise Control categorizes violations into fixable and unfixable goals.
+3. The operator then uses the response to determine if the rebalance needs to be triggered or not.
+4. If all the violations are fixable and no other rebalancing operations are in progress, the operator automatically creates and executes a `KafkaRebalance` resource to fix the imbalance.
+5. The rebalance progresses through various states until completion. The operator tracks the rebalance completion times in a `ConfigMap` to avoid duplicate rebalancing operations. See xref:tracking-rebalance-completion-{context}[Tracking rebalance completion].
+
+[id="feature-not-enabled-{context}"]
+.When the feature is not enabled
+
+* Cruise Control's anomaly detector always runs and detects goal violations (default behavior of Cruise Control)
+* The Strimzi Cluster Operator does not query Cruise Control's anomaly detection endpoint for auto-rebalancing
+* No automatic `KafkaRebalance` resources are created in response to detected anomalies
+
+[id="detected-anomaly-types-{context}"]
+.Detected anomaly types
+
+Cruise Control can detect various types of anomalies, but the auto-rebalance on imbalance feature currently supports only **goal violations** that can be fixed through partition leadership changes or reassignment. Other anomaly types, such as broker failures and disk failures are not supported.
+
+[id="fixable-vs-unfixable-goals-{context}"]
+.Fixable vs unfixable goals
+
+When Cruise Control detects goal violations, it categorizes them as either fixable or unfixable:
+
+* **Fixable goals** - Can be resolved through partition reassignment (for example, disk usage distribution, CPU capacity)
+* **Unfixable goals** - Require infrastructure changes (for example, insufficient racks for rack-awareness, insufficient brokers for replica capacity)
+
+The operator only triggers automatic rebalancing when the detected violations contain exclusively fixable goals.
+If a goal violation contains unfixable goals, manual intervention is required.
+See xref:handling-unfixable-goals-{context}[Handling unfixable goals] for more details.
+
+[id="monitoring-auto-rebalance-status-{context}"]
+.Checking auto-rebalance status
+
+You can monitor the auto-rebalance status by checking the `Kafka` custom resource's `status.autoRebalance` field:
+
+[source,shell]
+----
+kubectl get kafka <kafka_cluster_name> -n <namespace> -o jsonpath='{.status.autoRebalance}'
+----
+
+The output will show the current auto-rebalance status:
+
+[source,yaml,subs="attributes+"]
+----
+status:
+  autoRebalance:
+    state: RebalanceOnImbalance
+    lastTransitionTime: "2026-12-01T14:35:22Z"
+    modes:
+      - mode: imbalance
+----
+
+[id="maintenance-window-behavior-{context}"]
+.Maintenance window behavior
+
+* Cruise Control continuously detects anomalies based on its anomaly detection interval
+* When anomalies are detected outside maintenance windows, the operator does not trigger rebalancing and the violation is deferred and detected again on the next reconciliation
+* When an anomaly is detected during a maintenance window, the operator gets the detected anomaly and then triggers rebalancing
+* If no maintenance windows are configured, the operator treats every reconciliation as within the allowed window and rebalancing can trigger at any time
+
+[id="generated-kafkarebalance-resources-{context}"]
+.Generated KafkaRebalance resources
+
+When auto-rebalance on imbalance is triggered, the operator automatically creates a `KafkaRebalance` resource named `<cluster-name>-auto-rebalancing-imbalance`.
+
+[id="example-generated-kafkarebalance-{context}"]
+.Example generated KafkaRebalance
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: {KafkaRebalanceApiVersion}
+kind: KafkaRebalance
+metadata:
+  name: my-cluster-auto-rebalancing-imbalance
+  labels:
+    strimzi.io/cluster: my-cluster
+  annotations:
+    strimzi.io/rebalance-auto-approval: "true"
+  finalizers:
+    - strimzi.io/auto-rebalancing
+spec:
+  mode: full
+  goals:
+    # goals inherited from the template
+----
+
+The generated resource uses `mode: full` to rebalance all brokers in the cluster and includes a finalizer to prevent deletion while rebalancing is active.
+The goals are inherited from the template specified in the auto-rebalance configuration.
+The resource will go through the complete flow of `KafkaRebalance` custom resource that is, a proposal is requested to Cruise Control, and then it's automatically approved to be executed.
+
+[id="tracking-rebalance-completion-{context}"]
+.Tracking rebalance completion
+
+The operator tracks rebalance completion times to avoid duplicate rebalancing for already-fixed anomalies.
+This information is stored in a `ConfigMap` named `<cluster-name>-auto-rebalance-imbalance-tracker`.
+
+[source,yaml,subs="attributes+"]
+----
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-cluster-auto-rebalance-imbalance-tracker
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: my-cluster
+  ownerReferences:
+    - apiVersion: {KafkaApiVersion}
+      kind: Kafka
+      name: my-cluster
+      uid: <uid>
+data:
+  lastRebalanceCompletionTime: "2026-12-01T14:35:22.123456Z"
+----
+
+This `ConfigMap` records when the last rebalance for the cluster finished.
+The operator writes the timestamp whenever any `KafkaRebalance` resource for the cluster, manual or automatic and in any mode, moves to the `Ready`, `NotReady` or `Stopped` state.
+The `ConfigMap` is created the first time this happens, even if the `imbalance` mode is not enabled.
+
+When Cruise Control detects a goal violation, the operator compares the detection time with the `lastRebalanceCompletionTime`.
+If the violation was detected after the last completion time, it triggers a new rebalance.
+This prevents re-triggering rebalances for violations that were already fixed.
+The `ConfigMap` has the Kafka resource as its owner, so it is automatically deleted when the Kafka cluster is deleted.
+
+[id="handling-active-rebalances-{context}"]
+.Handling active rebalances
+
+The operator checks for actively executing rebalances before creating new ones.
+A rebalance is considered "active" if any `KafkaRebalance` resource is in the `Rebalancing` state (partition movements are currently executing).
+
+Rebalances in earlier states (`New`, `PendingProposal`, `ProposalReady`) are ignored, allowing auto-rebalance on imbalance to proceed.
+
+When a manual `KafkaRebalance` is active:
+
+* If in `Rebalancing` state - The operator skips auto-rebalance and will potentially trigger a new rebalance in the next reconciliation, if violation still exists.
+* If in earlier states (`New`, `PendingProposal`, `ProposalReady`) - The operator proceeds with auto-rebalance on imbalance. The manual `KafkaRebalance` is left untouched and not deleted, the user can handle it separately.
+* If completed, in `Ready` state - The completion time of rebalances is tracked and used to prevent duplicate rebalancing (for example if the anomaly was detected during the processing of a manual rebalance).
+
+[id="metrics-tracking-{context}"]
+.Metrics and monitoring
+
+You can track auto-rebalance on imbalance operations using Strimzi metrics.
+The operator exposes the following metrics for auto-rebalance on imbalance:
+
+* **`strimzi_auto_rebalance_on_imbalance_triggered_total`** - Counter metric
+  - Incremented when a `KafkaRebalance` resource is created in response to detected goal violations
+  - The `goal` label indicates the violated Cruise Control goal short name (for example, `DiskUsageDistributionGoal`, `RackAwareGoal`)
+
+* **`strimzi_kafka_rebalance_resource_info`** - `KafkaRebalance` custom resource information metric (from kube-state-metrics)
+  - Tracks `KafkaRebalance` resources, including auto-generated ones
+  - The `mode` label indicates the rebalancing mode (`full`, `add-brokers`, `remove-brokers`). The `template` label indicates the name of the rebalancing template if used.
+
+[id="operator-crash-recovery-{context}"]
+.Operator crash recovery
+
+If the Strimzi Cluster Operator crashes or restarts while a rebalance for imbalance is in progress, the operator will:
+
+1. **Resume from the last known state** - If the auto-generated `KafkaRebalance` resource still exists in the cluster, the operator resumes monitoring its progress
+2. **Continue tracking the rebalance** - The operator polls the `KafkaRebalance` status and resumes monitoring from the current state
+3. **Handle missing rebalance resources** - If the `KafkaRebalance` was deleted while the operator was down:
+   - The operator transitions to `Idle` state
+   - Cruise Control will detect the same goal violations again in its next anomaly detection cycle which is every 5 minutes by default in Cruise Control.
+   - A new rebalance will be triggered automatically in the next reconciliation
+
+This approach ensures that imbalance rebalancing eventually completes even if the operator crashes mid-operation.
+
+[id="rebalance-failure-scenario-{context}"]
+.Handling of auto-rebalance failure
+
+If an auto-rebalance on imbalance fails, the `KafkaRebalance` resource transitions to `NotReady` state:
+
+1. The operator still updates the timestamp in the rebalancing tracker `ConfigMap`
+2. The auto-rebalance state transitions back to `Idle`
+3. The failed `KafkaRebalance` is deleted
+4. The failure reason is logged at WARN level in the operator logs:
++
+[source]
+----
+WARN  Auto-rebalance on imbalance failed (KafkaRebalance <namespace>/<cluster>-auto-rebalancing-imbalance is NotReady): Will retry if Cruise Control re-detects the violation
+----
+
+The operator automatically retries failed rebalances in case the violation persisted after the failed rebalance:
+
+* On the next reconciliation, the operator checks for cluster imbalances again
+* If the goal violation still exists, Cruise Control detects it and a new `KafkaRebalance` resource is created for a fresh rebalance attempt
+* Users can monitor operator logs/metrics to track rebalance failures and retry attempts
+
+[id="scale-operation-interrupts-imbalance-{context}"]
+.Auto-rebalance interruption on cluster scaling
+
+When multiple rebalancing operations are requested, the operator follows these priority rules:
+
+1. Scale-down operations take the highest priority and will interrupt any in-progress rebalance for imbalance, if necessary
+2. Scale-up operations execute after scale-down completes
+3. Any imbalance related auto-rebalance executes after all scaling operations complete
+
+If a scale-down or scale-up operation is requested while an in-progress rebalance for imbalance is running:
+
+1. The in-progress rebalance is stopped
+2. The `KafkaRebalance` custom resource related to the in-progress auto-rebalance is deleted
+3. The scale-down or scale-up rebalance starts immediately
+4. After the scale operation completes, if goal violations still exist, Cruise Control detects them again and a fresh rebalance for the imbalance begins
+
+[id="limitations-{context}"]
+.Limitations
+
+The auto-rebalance on imbalance feature has the following limitations:
+
+* **Goal violations only** - Only goal violations (fixable ones) are automatically addressed. Other anomaly types (broker failures, disk failures) require manual intervention.
+* **Unfixable goal blocking** - If any unfixable goals are detected alongside fixable ones, automatic rebalancing is blocked until infrastructure constraints are resolved.
