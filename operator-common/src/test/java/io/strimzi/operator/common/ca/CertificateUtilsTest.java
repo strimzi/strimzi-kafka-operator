@@ -353,32 +353,32 @@ class CertificateUtilsTest {
 
         File rootKey = createTempFile("key-", ".key");
         File rootCert = createTempFile("crt-", ".crt");
-        File intermediateKey = createTempFile("key-", ".key");
-        File intermediateCert = createTempFile("crt-", ".crt");
-        File renewedIntermediateKey = createTempFile("key-", ".key");
-        File renewedIntermediateCert = createTempFile("crt-", ".crt");
-        File childKey = createTempFile("key-", ".key");
-        File childCert = createTempFile("crt-", ".crt");
+        File intermediateKey1 = createTempFile("key-", ".key");
+        File intermediateCert1 = createTempFile("crt-", ".crt");
+        File renewedIntermediateKey1 = createTempFile("key-", ".key");
+        File renewedIntermediateCert1 = createTempFile("crt-", ".crt");
+        File intermediateKey2 = createTempFile("key-", ".key");
+        File intermediateCert2 = createTempFile("crt-", ".crt");
 
         StrimziSubject rootSubject = new StrimziSubject.Builder().withCommonName("RootCn").withOrganizationName("MyOrganization").build();
         ssl.generateRootCaCert(rootSubject, rootKey, rootCert, notBefore, notAfter, 1, 2048);
 
         // Two intermediate certs with the same subject but with different keys (e.g. an intermediate CA renewed with a new key)
-        StrimziSubject intermediateSubject = new StrimziSubject.Builder().withCommonName("IntermediateCn").withOrganizationName("MyOrganization").build();
-        ssl.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject, intermediateKey, intermediateCert, notBefore, notAfter, 0, 2048);
-        ssl.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject, renewedIntermediateKey, renewedIntermediateCert, notBefore, notAfter, 0, 2048);
+        StrimziSubject intermediateSubject1 = new StrimziSubject.Builder().withCommonName("IntermediateCn1").withOrganizationName("MyOrganization").build();
+        ssl.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject1, intermediateKey1, intermediateCert1, notBefore, notAfter, 0, 2048);
+        ssl.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject1, renewedIntermediateKey1, renewedIntermediateCert1, notBefore, notAfter, 0, 2048);
 
-        // The child cert is signed by the key of the original intermediate cert
-        StrimziSubject childSubject = new StrimziSubject.Builder().withCommonName("ChildCn").withOrganizationName("MyOrganization").build();
-        ssl.generateIntermediateCaCert(intermediateKey, intermediateCert, childSubject, childKey, childCert, notBefore, notAfter, 0, 2048);
+        // The intermediate cert 2 is signed by the key of the original intermediate cert 1
+        StrimziSubject intermediateSubject2 = new StrimziSubject.Builder().withCommonName("IntermediateCn2").withOrganizationName("MyOrganization").build();
+        ssl.generateIntermediateCaCert(intermediateKey1, intermediateCert1, intermediateSubject2, intermediateKey2, intermediateCert2, notBefore, notAfter, 0, 2048);
 
-        // The chain contains the renewed intermediate cert, which has the right subject but a different key
-        Map<String, String> invalidSignatureCert = Map.of("ca.crt", combineToBase64Pem(childCert, renewedIntermediateCert, rootCert));
+        // The chain contains the renewed intermediate cert 1, which has the right subject but a different key
+        Map<String, String> invalidSignatureCert = Map.of("ca.crt", combineToBase64Pem(intermediateCert2, renewedIntermediateCert1, rootCert));
         Exception exception = assertThrows(RuntimeException.class, () -> CertificateUtils.validateCaCertChain(Reconciliation.DUMMY_RECONCILIATION, Ca.CaRole.CLUSTER_CA, invalidSignatureCert));
         assertThat(exception.getMessage(), startsWith("User supplied Cluster CA cert chain ca.crt is not valid."));
-        assertThat(exception.getMessage(), containsString("CN=ChildCn"));
+        assertThat(exception.getMessage(), containsString("CN=IntermediateCn2"));
         assertThat(exception.getMessage(), containsString(" cannot be verified with the public key of its issuer "));
-        assertThat(exception.getMessage(), containsString("CN=IntermediateCn"));
+        assertThat(exception.getMessage(), containsString("CN=IntermediateCn1"));
         assertThat(exception.getMessage(), containsString("Reason: INVALID_SIGNATURE"));
     }
 
@@ -395,8 +395,8 @@ class CertificateUtilsTest {
         File leafKey = createTempFile("key-", ".key");
         File leafCsr = createTempFile("csr-", ".csr");
         File leafCert = createTempFile("crt-", ".crt");
-        File childKey = createTempFile("key-", ".key");
-        File childCert = createTempFile("crt-", ".crt");
+        File intermediateKey = createTempFile("key-", ".key");
+        File intermediateCert = createTempFile("crt-", ".crt");
 
         StrimziSubject rootSubject = new StrimziSubject.Builder().withCommonName("RootCn").withOrganizationName("MyOrganization").build();
         ssl.generateRootCaCert(rootSubject, rootKey, rootCert, notBefore, notAfter, 1, 2048);
@@ -406,11 +406,11 @@ class CertificateUtilsTest {
         ssl.generateCsr(leafKey, leafCsr, leafSubject, 2048);
         ssl.generateCert(leafCsr, rootKey, rootCert, leafCert, leafSubject, notBefore, notAfter);
 
-        // A cert signed by the leaf cert
-        StrimziSubject childSubject = new StrimziSubject.Builder().withCommonName("ChildCn").withOrganizationName("MyOrganization").build();
-        ssl.generateIntermediateCaCert(leafKey, leafCert, childSubject, childKey, childCert, notBefore, notAfter, 0, 2048);
+        // An intermediate CA cert signed by the leaf cert
+        StrimziSubject intermediateSubject = new StrimziSubject.Builder().withCommonName("IntermediateCn").withOrganizationName("MyOrganization").build();
+        ssl.generateIntermediateCaCert(leafKey, leafCert, intermediateSubject, intermediateKey, intermediateCert, notBefore, notAfter, 0, 2048);
 
-        Map<String, String> nonCaCert = Map.of("ca.crt", combineToBase64Pem(childCert, leafCert, rootCert));
+        Map<String, String> nonCaCert = Map.of("ca.crt", combineToBase64Pem(intermediateCert, leafCert, rootCert));
         Exception exception = assertThrows(RuntimeException.class, () -> CertificateUtils.validateCaCertChain(Reconciliation.DUMMY_RECONCILIATION, Ca.CaRole.CLUSTER_CA, nonCaCert));
         assertThat(exception.getMessage(), startsWith("User supplied Cluster CA cert chain ca.crt is not valid."));
         assertThat(exception.getMessage(), containsString("CN=LeafCn"));
