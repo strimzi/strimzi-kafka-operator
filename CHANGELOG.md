@@ -13,6 +13,8 @@
 * Add support for running an automatic rebalancing when a goal violation is detected by Cruise Control
 * Add new metric `strimzi_reconciliations_in_progress_start_time_seconds` to the Cluster, Topic, and User Operators with the start time of currently running reconciliations to help detect stuck reconciliations
 * Update Strimzi metrics-reporter to 0.5.0
+* Add support for a delay after each Kafka node restart during rolling updates.
+  The delay is configured with the `STRIMZI_POST_KAFKA_RESTART_DELAY_MS` environment variable of the Cluster Operator and can be overridden per Kafka cluster with the `strimzi.io/post-kafka-restart-delay-ms` annotation on the `Kafka` resource.
 
 ### Major changes, deprecations, and removals
 

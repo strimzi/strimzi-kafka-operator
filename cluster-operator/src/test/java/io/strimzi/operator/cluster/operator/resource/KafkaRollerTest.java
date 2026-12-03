@@ -609,6 +609,71 @@ public class KafkaRollerTest {
         assertThat(pods.restarted(), is(List.of()));
     }
 
+    @Test
+    public void testPostRestartDelayFollowsEveryRestart() {
+        MockPodOperator pods = new MockPodOperator();
+        Admin admin = mockAdmin(0, List.of(0, 1));
+        List<List<Integer>> restartedAtEachWait = new ArrayList<>();
+
+        createRollerWithPostRestartDelay(createNodes(controller(0), combined(1), broker(2)), pods, ResourceUtils.adminClientProvider(admin), DESIRED_CONFIG, 60_000, restartedAtEachWait)
+                .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                .toCompletableFuture().join();
+
+        assertThat(pods.restarted(), is(List.of(1, 0, 2)));
+        // One wait after each restart, before the next one, including after the last restart
+        assertThat(restartedAtEachWait, is(List.of(List.of(1), List.of(1, 0), List.of(1, 0, 2))));
+    }
+
+    @Test
+    public void testNoPostRestartDelayWhenDisabled() {
+        MockPodOperator pods = new MockPodOperator();
+        Admin admin = mockAdmin(0, List.of(0, 1));
+        List<List<Integer>> restartedAtEachWait = new ArrayList<>();
+
+        createRollerWithPostRestartDelay(createNodes(controller(0), combined(1), broker(2)), pods, ResourceUtils.adminClientProvider(admin), DESIRED_CONFIG, 0, restartedAtEachWait)
+                .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                .toCompletableFuture().join();
+
+        assertThat(pods.restarted(), is(List.of(1, 0, 2)));
+        assertThat(restartedAtEachWait, is(List.of()));
+    }
+
+    @Test
+    public void testNoPostRestartDelayAfterDynamicUpdate() {
+        MockPodOperator pods = new MockPodOperator();
+        Admin admin = mockAdmin(1, List.of(1, 2));
+        AlterConfigsResult alterResult = mock(AlterConfigsResult.class);
+        when(alterResult.values()).thenReturn(Map.of());
+        when(admin.incrementalAlterConfigs(any())).thenReturn(alterResult);
+        String desiredConfig = DESIRED_CONFIG + "\nsasl.login.refresh.buffer.seconds=100";
+        List<List<Integer>> restartedAtEachWait = new ArrayList<>();
+
+        createRollerWithPostRestartDelay(createNodes(broker(0), controller(1), combined(2)), pods, ResourceUtils.adminClientProvider(admin), desiredConfig, 60_000, restartedAtEachWait)
+                .rollingRestart(pod -> RestartReasons.empty())
+                .toCompletableFuture().join();
+
+        verify(admin, times(3)).incrementalAlterConfigs(any());
+        assertThat(pods.restarted(), is(List.of()));
+        assertThat(restartedAtEachWait, is(List.of()));
+    }
+
+    @Test
+    public void testNoPostRestartDelayWhenPodNotReadyAfterRestart() {
+        MockPodOperator pods = new MockPodOperator().notReadyAfterRestart(1);
+        Admin admin = mockAdmin(2, List.of(0, 1, 2));
+        List<List<Integer>> restartedAtEachWait = new ArrayList<>();
+
+        CompletionException e = assertThrows(CompletionException.class, () ->
+                createRollerWithPostRestartDelay(createNodes(controller(0), controller(1), controller(2)), pods, ResourceUtils.adminClientProvider(admin), DESIRED_CONFIG, 60_000, restartedAtEachWait)
+                        .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                        .toCompletableFuture().join());
+
+        assertThat(e.getCause(), instanceOf(KafkaRoller.FatalProblem.class));
+        assertThat(pods.restarted(), is(List.of(0, 1)));
+        // Only controller 0 became ready after its restart
+        assertThat(restartedAtEachWait, is(List.of(List.of(0))));
+    }
+
     @SuppressWarnings("unchecked")
     @Test
     public void testDynamicUpdateConfigsByScope() throws KafkaRoller.ForceableProblem, InterruptedException {
@@ -817,12 +882,41 @@ public class KafkaRollerTest {
         return createRoller(nodes, podOps, adminClientProvider, desiredConfig, agentClient, mock(KubernetesRestartEventPublisher.class));
     }
 
+    /**
+     * Creates a roller with a post-restart delay that does not sleep, and instead records the pods restarted so far
+     * each time it would wait.
+     */
+    private static KafkaRoller createRollerWithPostRestartDelay(Set<NodeRef> nodes, MockPodOperator pods, AdminClientProvider adminClientProvider,
+                                                                String desiredConfig, long postRestartDelayMs, List<List<Integer>> restartedAtEachWait) {
+        return new KafkaRoller(
+                new Reconciliation("test", "Kafka", "ns", CLUSTER),
+                pods.operator(),
+                500,
+                1000,
+                postRestartDelayMs,
+                () -> new BackOff(10L, 2, 4),
+                nodes,
+                new Identity(null, null),
+                adminClientProvider,
+                ResourceUtils.kafkaAgentClientProvider(mockKafkaAgent(new BrokerState(1, null))),
+                nodeId -> desiredConfig,
+                KafkaVersionTestUtils.getLatestVersion(),
+                true,
+                mock(KubernetesRestartEventPublisher.class)) {
+            @Override
+            void waitForPostRestartDelay(String podName) {
+                restartedAtEachWait.add(List.copyOf(pods.restarted()));
+            }
+        };
+    }
+
     private static KafkaRoller createRoller(Set<NodeRef> nodes, PodOperator podOps, AdminClientProvider adminClientProvider, String desiredConfig, KafkaAgentClient agentClient, KubernetesRestartEventPublisher eventsPublisher) {
         return new KafkaRoller(
                 new Reconciliation("test", "Kafka", "ns", CLUSTER),
                 podOps,
                 500,
                 1000,
+                0,
                 () -> new BackOff(10L, 2, 4),
                 nodes,
                 new Identity(null, null),
