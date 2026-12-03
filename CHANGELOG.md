@@ -2,7 +2,8 @@
 
 ## 1.5.0
 
-* _Nothing here yet, but we will surely develop something new pretty soon_ 😉
+* Add support for a delay after each Kafka node restart during rolling updates.
+  The delay is configured with the `STRIMZI_POST_KAFKA_RESTART_DELAY_MS` environment variable of the Cluster Operator and can be overridden per Kafka cluster with the `strimzi.io/post-kafka-restart-delay-ms` annotation on the `Kafka` resource.
 
 ### Major changes, deprecations, and removals
 

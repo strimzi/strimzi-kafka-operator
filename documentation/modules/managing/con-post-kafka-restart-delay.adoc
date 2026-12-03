@@ -1,0 +1,55 @@
+:_mod-docs-content-type: CONCEPT
+
+// Module included in the following assemblies:
+//
+// deploying/assembly-rolling-updates.adoc
+
+[id='con-post-kafka-restart-delay-{context}']
+= Delaying rolling updates after each Kafka node restart
+
+[role="_abstract"]
+During a rolling update, the Cluster Operator restarts Kafka nodes one at a time.
+After a restarted node becomes ready, it moves on to the next node straight away.
+To slow down rolling updates, configure a delay that the Cluster Operator waits after each restarted node becomes ready, before it moves on to the next node.
+
+A delay reduces the impact of a rolling update on clients, because leadership changes are spread out over a longer time.
+It also gives a restarted broker time to settle before the next node goes down.
+A broker that has just become ready can drop out of the in-sync replicas shortly afterwards, for example because of slow disks, and restarting the next broker at that moment can make partitions unavailable.
+
+The delay applies to every Kafka node that the Cluster Operator restarts, including controllers, and including restarts triggered by the Strimzi Drain Cleaner.
+It also follows the last restart of a rolling update, so that a restart in the next reconciliation does not come right away.
+It does not apply to pods that are deleted outside the Cluster Operator, to dynamic configuration updates that do not restart the node, or to pods that do not become ready after a restart.
+Each restarted node extends the rolling update by the delay, so other changes to the Kafka cluster wait longer for the reconciliation to complete.
+
+Set the delay for all Kafka clusters with the `STRIMZI_POST_KAFKA_RESTART_DELAY_MS` environment variable of the Cluster Operator.
+Override it for a Kafka cluster with the `strimzi.io/post-kafka-restart-delay-ms` annotation on the `Kafka` resource.
+Both values are in milliseconds and `0` disables the delay.
+The delay cannot be longer than the operation timeout (`STRIMZI_OPERATION_TIMEOUT_MS`).
+The Cluster Operator fails to start when the environment variable is higher than the operation timeout, and it caps the annotation to the operation timeout with a warning in the log.
+An annotation that is not a non-negative integer is ignored with a warning in the log, and the value of the environment variable is used.
+
+.Setting a 2 minute delay for a Kafka cluster
+[source,shell,subs="+quotes,attributes+"]
+----
+kubectl annotate Kafka my-kafka-cluster strimzi.io/post-kafka-restart-delay-ms="120000"
+----
+
+Replace `my-kafka-cluster` with the name of your `Kafka` resource.
+The annotation is read at the start of each reconciliation, so a change applies to the next rolling update.
+
+To disable the delay for a Kafka cluster while keeping it for the other clusters, set the annotation to `0`.
+To use the delay of the Cluster Operator again, remove the annotation:
+
+.Removing the annotation
+[source,shell,subs="+quotes,attributes+"]
+----
+kubectl annotate Kafka my-kafka-cluster strimzi.io/post-kafka-restart-delay-ms-
+----
+
+After each restarted node becomes ready, the Cluster Operator logs the following message at the `INFO` level:
+
+.Example log message for the delay
+[source,shell,subs="+quotes"]
+----
+INFO  KafkaRoller:... Pod my-cluster-kafka-0 was restarted and is ready, waiting 120000ms for the post-restart delay before continuing
+----
