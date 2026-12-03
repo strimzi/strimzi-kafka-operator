@@ -68,6 +68,28 @@ public class KafkaRebalanceUtils {
         KubeResourceManager.get().waitResourceCondition(kafkaRebalance, ResourceConditions.resourceHasDesiredState(state), ResourceOperation.getTimeoutForKafkaRebalanceState(state));
     }
 
+    /**
+     * Waits until the KafkaRebalance resource identified by both name and UID reaches the specified state.
+     * The UID check ensures we match the original resource and not a new one created with the same name.
+     *
+     * @param namespaceName     namespace of the KafkaRebalance resource
+     * @param resourceName      name of the KafkaRebalance resource
+     * @param resourceUid       UID of the KafkaRebalance resource to match
+     * @param state             expected state to wait for
+     */
+    public static void waitForKafkaRebalanceCustomResourceStateByUid(String namespaceName, String resourceName, String resourceUid, KafkaRebalanceState state) {
+        TestUtils.waitFor("KafkaRebalance " + resourceName + " with UID " + resourceUid + " to reach state " + state,
+            TestConstants.GLOBAL_POLL_INTERVAL,
+            ResourceOperation.getTimeoutForKafkaRebalanceState(state),
+            () -> {
+                KafkaRebalance kr = kafkaRebalanceClient().inNamespace(namespaceName).withName(resourceName).get();
+                return kr != null && resourceUid.equals(kr.getMetadata().getUid())
+                        && kr.getStatus() != null && kr.getStatus().getConditions() != null
+                        && kr.getStatus().getConditions().stream()
+                                .anyMatch(c -> state.toString().equals(c.getType()) && "True".equals(c.getStatus()));
+            });
+    }
+
     public static String annotateKafkaRebalanceResource(String namespaceName, String resourceName, KafkaRebalanceAnnotation annotation) {
         LOGGER.info("Annotating KafkaRebalance: {} with annotation: {}", resourceName, annotation.toString());
         return KubeResourceManager.get().kubeCmdClient().inNamespace(namespaceName)

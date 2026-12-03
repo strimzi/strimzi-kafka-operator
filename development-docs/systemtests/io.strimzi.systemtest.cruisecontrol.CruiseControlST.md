@@ -67,14 +67,15 @@
 | Step | Action | Result |
 | - | - | - |
 | 1. | Create broker and controller KafkaNodePools with 3 nodes each. | Both KafkaNodePools are successfully created. |
-| 2. | Create KafkaRebalance template for imbalance mode. | KafkaRebalance template is created. |
+| 2. | Create KafkaRebalance template with a low replication throttle to slow partition moves. | KafkaRebalance template is created. |
 | 3. | Deploy Kafka cluster with Cruise Control and imbalance auto-rebalance configured. | Kafka cluster is deployed. |
-| 4. | Scale brokers to 5 to create an imbalance. | Cluster scaled to 5 brokers; imbalance created. |
-| 5. | Wait for auto-rebalance state to transition to RebalanceOnImbalance, KafkaRebalance to be created, and reach Rebalancing state. | Auto-rebalance state is RebalanceOnImbalance, imbalance KR is in Rebalancing state. |
-| 6. | Simulate operator crash by deleting the operator pod. | Operator pod is deleted and restarted by the Deployment. |
-| 7. | Wait for the operator to restart. | Operator pod is running again. |
-| 8. | Verify operator finds existing KafkaRebalance and resumes monitoring. | Operator resumes from current KafkaRebalance state. |
-| 9. | Wait for the rebalance to complete and verify imbalance tracker ConfigMap exists. | Auto-rebalance state returns to Idle, KafkaRebalance is deleted, and imbalance tracker ConfigMap is present. |
+| 4. | Produce data to the topic to ensure partition moves remain in-flight during the operator restart. | Messages are produced successfully. |
+| 5. | Scale brokers to 5 to create an imbalance and wait for scaled broker pods to be ready. | Cluster scaled to 5 brokers; imbalance created. |
+| 6. | Wait for auto-rebalance state to transition to RebalanceOnImbalance, KafkaRebalance to be created, and reach Rebalancing state. | Auto-rebalance state is RebalanceOnImbalance, imbalance KR is in Rebalancing state. |
+| 7. | Record the KR UID and simulate operator crash by deleting the operator pod. | Operator pod is deleted and restarted by the Deployment. |
+| 8. | Wait for the operator to restart. | Operator pod is running again. |
+| 9. | Verify the original KafkaRebalance (by UID) reached Ready state, confirming the interrupted rebalance succeeded. | KafkaRebalance with the recorded UID reaches Ready state. |
+| 10. | Verify auto-rebalance state returns to Idle, KR is deleted, ConfigMap exists with valid timestamp, and replicas are on new brokers. | Full recovery verified: Idle state, KR deleted, tracker ConfigMap present, replicas on newly scaled brokers. |
 
 **Labels:**
 
@@ -92,10 +93,10 @@
 | 1. | Create broker and controller KafkaNodePools with 3 nodes each. | Both KafkaNodePools are successfully created. |
 | 2. | Create KafkaRebalance template for imbalance mode. | KafkaRebalance template is created. |
 | 3. | Deploy Kafka cluster with Cruise Control and imbalance auto-rebalance configured with a future maintenance window. | Kafka cluster is deployed with maintenance window set to the future. |
-| 4. | Scale brokers to 5 to create an imbalance. | Cluster scaled to 5 brokers; imbalance created. |
-| 5. | Verify auto-rebalance does NOT trigger outside the maintenance window. | State stays Idle, no imbalance KafkaRebalance is created. |
-| 6. | Update the maintenance window to the current time. | Maintenance window is now active. |
-| 7. | Verify auto-rebalance triggers within the maintenance window. | State transitions to RebalanceOnImbalance and then Idle. |
+| 4. | Scale brokers to 5 to create an imbalance and wait for scaled broker pods to be ready. | Cluster scaled to 5 brokers; imbalance created. |
+| 5. | Wait for the operator to log that it detected the violation but deferred the rebalance due to the maintenance window. | Operator log confirms the violation was deferred — state stays Idle, no imbalance KafkaRebalance is created. |
+| 6. | Update the maintenance window to always-active. | Maintenance window is now satisfied. |
+| 7. | Verify auto-rebalance triggers within the maintenance window and completes. | Auto-rebalance mode is set, KafkaRebalance is created, state transitions to Idle and KafkaRebalance is deleted. |
 
 **Labels:**
 
@@ -114,9 +115,12 @@
 | 2. | Create KafkaRebalance template for imbalance mode with anomaly detection goals. | KafkaRebalance template is created. |
 | 3. | Deploy Kafka cluster with Cruise Control configured for imbalance auto-rebalance and fast anomaly detection. | Kafka cluster with Cruise Control is deployed. |
 | 4. | Ensure the auto-rebalance state is Idle. | Auto-rebalance state is Idle. |
-| 5. | Scale brokers to 5 without add-brokers auto-rebalance — new brokers get no replicas, creating an imbalance. | Cluster scaled to 5 brokers; brokers 3 and 4 have no topic replicas. |
-| 6. | Cruise Control detects the goal violation and the operator creates the imbalance auto-rebalancing KafkaRebalance CR. | Auto-rebalance state transitions to RebalanceOnImbalance. |
-| 7. | Wait for rebalance to complete. | Auto-rebalance state returns to Idle and KafkaRebalance CR is deleted. |
+| 5. | Scale brokers to 5 without add-brokers auto-rebalance and wait for scaled broker pods to be ready. | Cluster scaled to 5 brokers; new brokers have no topic replicas. |
+| 6. | Cruise Control detects the goal violation and the operator creates the imbalance KafkaRebalance CR. | Auto-rebalance state transitions to RebalanceOnImbalance. |
+| 7. | Wait for rebalance to complete and state to return to Idle. | KafkaRebalance CR is deleted and auto-rebalance state returns to Idle. |
+| 8. | Verify the imbalance tracker ConfigMap exists and contains a valid lastRebalanceCompletionTime timestamp. | ConfigMap is present and timestamp parses as a valid Instant. |
+| 9. | Verify replicas were moved to the newly scaled brokers. | Topic replicas are present on all newly added brokers. |
+| 10. | Verify no new auto-rebalance is triggered after completion. | State remains Idle and no new KafkaRebalance CR is created. |
 
 **Labels:**
 

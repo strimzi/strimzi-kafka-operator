@@ -662,7 +662,7 @@ public class StUtils {
      * @param sup the boolean supplier that evaluates the condition
      * @throws WaitException if the condition becomes false before the duration elapses
      */
-    public static void waitUntilSupplierStaysSatisfied(String message, final long durationMs, final BooleanSupplier sup) {
+    public static void ensureStableFor(String message, final long durationMs, final BooleanSupplier sup) {
         LOGGER.info("Verifying that {} stays satisfied for {} ms", message, durationMs);
         final long deadline = System.currentTimeMillis() + durationMs;
 
