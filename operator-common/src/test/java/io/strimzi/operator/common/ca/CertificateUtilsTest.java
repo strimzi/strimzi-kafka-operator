@@ -468,25 +468,25 @@ class CertificateUtilsTest {
 
         File rootKey = createTempFile("key-", ".key");
         File rootCert = createTempFile("crt-", ".crt");
-        File constrainedKey = createTempFile("key-", ".key");
-        File constrainedCert = createTempFile("crt-", ".crt");
-        File childKey = createTempFile("key-", ".key");
-        File childCert = createTempFile("crt-", ".crt");
+        File constrainedIntermediateKey = createTempFile("key-", ".key");
+        File constrainedIntermediateCert = createTempFile("crt-", ".crt");
+        File intermediateKey = createTempFile("key-", ".key");
+        File intermediateCert = createTempFile("crt-", ".crt");
 
         StrimziSubject rootSubject = new StrimziSubject.Builder().withCommonName("RootCn").withOrganizationName("MyOrganization").build();
         ssl.generateRootCaCert(rootSubject, rootKey, rootCert, notBefore, notAfter, 1, 2048);
 
         // The constrained intermediate cert allows only subjects within O=AllowedOrganization below it
-        generateCaCertWithNameConstraints(rootKey, rootCert, "/O=MyOrganization/CN=ConstrainedCn", constrainedKey, constrainedCert, "AllowedOrganization");
+        generateCaCertWithNameConstraints(rootKey, rootCert, "/O=MyOrganization/CN=ConstrainedIntermediateCn", constrainedIntermediateKey, constrainedIntermediateCert, "AllowedOrganization");
 
-        // The child cert has O=MyOrganization => violates the name constraints of the constrained intermediate cert
-        StrimziSubject childSubject = new StrimziSubject.Builder().withCommonName("ChildCn").withOrganizationName("MyOrganization").build();
-        ssl.generateIntermediateCaCert(constrainedKey, constrainedCert, childSubject, childKey, childCert, notBefore, notAfter, 0, 2048);
+        // The intermediate cert has O=MyOrganization => violates the name constraints of the constrained intermediate cert
+        StrimziSubject intermediateSubject = new StrimziSubject.Builder().withCommonName("IntermediateCn").withOrganizationName("MyOrganization").build();
+        ssl.generateIntermediateCaCert(constrainedIntermediateKey, constrainedIntermediateCert, intermediateSubject, intermediateKey, intermediateCert, notBefore, notAfter, 0, 2048);
 
-        Map<String, String> invalidNameCert = Map.of("ca.crt", combineToBase64Pem(childCert, constrainedCert, rootCert));
+        Map<String, String> invalidNameCert = Map.of("ca.crt", combineToBase64Pem(intermediateCert, constrainedIntermediateCert, rootCert));
         Exception exception = assertThrows(RuntimeException.class, () -> CertificateUtils.validateCaCertChain(Reconciliation.DUMMY_RECONCILIATION, Ca.CaRole.CLUSTER_CA, invalidNameCert));
         assertThat(exception.getMessage(), startsWith("User supplied Cluster CA cert chain ca.crt is not valid."));
-        assertThat(exception.getMessage(), containsString("CN=ChildCn"));
+        assertThat(exception.getMessage(), containsString("CN=IntermediateCn"));
         assertThat(exception.getMessage(), containsString(" violates the name constraints of a CA certificate above it in the chain."));
         assertThat(exception.getMessage(), containsString("Reason: INVALID_NAME"));
     }
