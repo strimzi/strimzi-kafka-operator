@@ -13,9 +13,14 @@
 * Add support for running an automatic rebalancing when a goal violation is detected by Cruise Control
 * Add new metric `strimzi_reconciliations_in_progress_start_time_seconds` to the Cluster, Topic, and User Operators with the start time of currently running reconciliations to help detect stuck reconciliations
 * Update Strimzi metrics-reporter to 0.5.0
+* Redesign the `KafkaRebalance` API for extensibility with new `spec.config` and `spec.nodes` fields
 
 ### Major changes, deprecations, and removals
 
+* The `KafkaRebalance` custom resource API has been redesigned.
+  The new `spec.config` map replaces individual primitive fields (e.g. `goals`, `skipHardGoalCheck`, `replicationThrottle`) for passing Cruise Control REST API parameters.
+  The new `spec.nodes` field replaces the deprecated `brokers` and `moveReplicasOffVolumes` fields.
+  All deprecated fields continue to work during the transition period and will be removed in Strimzi CRD API version v2.
 * Delegation token options (`delegation.token.` prefix) are now forbidden in the Kafka broker configuration, because Strimzi does not support delegation tokens and these options did never work properly.
 * The Prometheus JMX Exporter configuration from the metrics `ConfigMap` is now parsed as YAML 1.2 (using the Core schema) instead of YAML 1.1.
   Unquoted `yes`, `no`, `on`, and `off` values are not converted to booleans anymore and are passed to the JMX Exporter as strings.

@@ -226,6 +226,7 @@ public class KafkaAutoRebalanceImbalanceDetector {
      * @param templateName  Name of the KafkaRebalance template to validate
      * @return CompletionStage with the list of missing goals - empty list means validation passed
      */
+    @SuppressWarnings("deprecation")
     public CompletionStage<List<String>> validateTemplateGoals(String templateName) {
         return kafkaRebalanceOperator.getAsync(reconciliation.namespace(), templateName)
                 .thenApply(template -> {
@@ -234,13 +235,21 @@ public class KafkaAutoRebalanceImbalanceDetector {
                         return List.<String>of();
                     }
 
-                    if (template.getSpec().getGoals() == null || template.getSpec().getGoals().isEmpty()) {
+                    List<String> goals;
+                    if (template.getSpec().getConfig() != null && template.getSpec().getConfig().containsKey("goals")) {
+                        String goalsValue = template.getSpec().getConfig().get("goals");
+                        goals = (goalsValue != null && !goalsValue.isEmpty()) ? List.of(goalsValue.split(",")) : List.of();
+                    } else {
+                        goals = template.getSpec().getGoals();
+                    }
+
+                    if (goals == null || goals.isEmpty()) {
                         return List.<String>of();
                     }
 
                     List<String> anomalyDetectionGoals = getAnomalyDetectionGoals();
 
-                    Set<String> templateGoals = template.getSpec().getGoals().stream()
+                    Set<String> templateGoals = goals.stream()
                             .map(this::extractGoalShortName)
                             .collect(Collectors.toSet());
 
