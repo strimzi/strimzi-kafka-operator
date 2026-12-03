@@ -12,6 +12,7 @@ import io.skodjob.kubetest4j.resources.KubeResourceManager;
 import io.strimzi.api.kafka.model.common.Condition;
 import io.strimzi.api.kafka.model.kafka.Kafka;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
+import io.strimzi.api.kafka.model.kafka.cruisecontrol.KafkaAutoRebalanceMode;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.KafkaAutoRebalanceState;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.KafkaAutoRebalanceStatusBrokers;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListener;
@@ -547,6 +548,38 @@ public class KafkaUtils {
                 return currentState != null && currentState.equals(expectedState);
             }
         );
+    }
+
+    /**
+     * Waits until the Kafka cluster reaches the specified AutoRebalance mode (without broker validation).
+     *
+     * @param namespaceName     The name of the Kubernetes namespace where the Kafka cluster resides.
+     * @param clusterName       The name of the Kafka cluster.
+     * @param expectedMode      The expected {@link KafkaAutoRebalanceMode} to wait for.
+     */
+    public static void waitUntilKafkaHasExpectedAutoRebalanceMode(final String namespaceName,
+                                                                  final String clusterName,
+                                                                  final KafkaAutoRebalanceMode expectedMode) {
+        waitUntilKafkaHasExpectedAutoRebalanceMode(namespaceName, clusterName,
+            String.format("auto-rebalance mode '%s' in status", expectedMode),
+            modeBrokers -> modeBrokers.getMode().equals(expectedMode));
+    }
+
+    /**
+     * Waits until the Kafka cluster reaches the specified AutoRebalance mode with the given broker IDs.
+     *
+     * @param namespaceName     The name of the Kubernetes namespace where the Kafka cluster resides.
+     * @param clusterName       The name of the Kafka cluster.
+     * @param expectedMode      The expected {@link KafkaAutoRebalanceMode} to wait for.
+     * @param scalingBrokers    A list of expected broker IDs.
+     */
+    public static void waitUntilKafkaHasExpectedAutoRebalanceModeAndBrokers(final String namespaceName,
+                                                                            final String clusterName,
+                                                                            final KafkaAutoRebalanceMode expectedMode,
+                                                                            final List<Integer> scalingBrokers) {
+        waitUntilKafkaHasExpectedAutoRebalanceMode(namespaceName, clusterName,
+            String.format("auto-rebalance mode '%s' with brokers %s in status", expectedMode, scalingBrokers),
+            modeBrokers -> modeBrokers.getMode().equals(expectedMode) && modeBrokers.getBrokers().equals(scalingBrokers));
     }
 
     /**

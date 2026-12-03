@@ -75,7 +75,7 @@
 | 7. | Record the KR UID and simulate operator crash by deleting the operator pod. | Operator pod is deleted and restarted by the Deployment. |
 | 8. | Wait for the operator to restart. | Operator pod is running again. |
 | 9. | Verify the original KafkaRebalance (by UID) reached Ready state, confirming the interrupted rebalance succeeded. | KafkaRebalance with the recorded UID reaches Ready state. |
-| 10. | Verify auto-rebalance state returns to Idle, KR is deleted, ConfigMap exists with valid timestamp, and replicas are on new brokers. | Full recovery verified: Idle state, KR deleted, tracker ConfigMap present, replicas on newly scaled brokers. |
+| 10. | Verify auto-rebalance state returns to Idle, KR is deleted, ConfigMap exists with lastRebalanceCompletionTime, and replicas are on new brokers. | Full recovery verified: Idle state, KR deleted, tracker ConfigMap present with timestamp, replicas on newly scaled brokers. |
 
 **Labels:**
 
@@ -118,7 +118,7 @@
 | 5. | Scale brokers to 5 without add-brokers auto-rebalance and wait for scaled broker pods to be ready. | Cluster scaled to 5 brokers; new brokers have no topic replicas. |
 | 6. | Cruise Control detects the goal violation and the operator creates the imbalance KafkaRebalance CR. | Auto-rebalance state transitions to RebalanceOnImbalance. |
 | 7. | Wait for rebalance to complete and state to return to Idle. | KafkaRebalance CR is deleted and auto-rebalance state returns to Idle. |
-| 8. | Verify the imbalance tracker ConfigMap exists and contains a valid lastRebalanceCompletionTime timestamp. | ConfigMap is present and timestamp parses as a valid Instant. |
+| 8. | Verify the imbalance tracker ConfigMap exists and contains a lastRebalanceCompletionTime value. | ConfigMap is present and lastRebalanceCompletionTime is not null. |
 | 9. | Verify replicas were moved to the newly scaled brokers. | Topic replicas are present on all newly added brokers. |
 | 10. | Verify no new auto-rebalance is triggered after completion. | State remains Idle and no new KafkaRebalance CR is created. |
 

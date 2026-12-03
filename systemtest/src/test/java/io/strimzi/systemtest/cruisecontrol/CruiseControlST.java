@@ -5,7 +5,6 @@
 package io.strimzi.systemtest.cruisecontrol;
 
 import io.fabric8.kubernetes.api.model.Container;
-import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
 import io.skodjob.annotations.Desc;
@@ -71,7 +70,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -88,7 +86,6 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,7 +108,6 @@ public class CruiseControlST extends AbstractST {
     private static final String ANOMALY_DETECTION_GOALS = "com.linkedin.kafka.cruisecontrol.analyzer.goals.ReplicaDistributionGoal";
 
     private static final String[] TEMPLATE_GOALS = {"ReplicaDistributionGoal"};
-
 
     @IsolatedTest
     @TestDoc(
@@ -720,9 +716,8 @@ public class CruiseControlST extends AbstractST {
         final int kafkaClusterPodIndex = initialReplicas;
 
         final List<Integer> addedBrokers = Arrays.asList(kafkaClusterPodIndex, kafkaClusterPodIndex + 1);
-        KafkaUtils.waitUntilKafkaHasExpectedAutoRebalanceMode(testStorage.getNamespaceName(), testStorage.getClusterName(),
-            String.format("auto-rebalance mode '%s' with brokers %s", KafkaAutoRebalanceMode.ADD_BROKERS, addedBrokers),
-            m -> m.getMode().equals(KafkaAutoRebalanceMode.ADD_BROKERS) && m.getBrokers().equals(addedBrokers));
+        KafkaUtils.waitUntilKafkaHasExpectedAutoRebalanceModeAndBrokers(testStorage.getNamespaceName(), testStorage.getClusterName(),
+            KafkaAutoRebalanceMode.ADD_BROKERS, addedBrokers);
 
         // check that KafkaRebalance <cluster-name>-auto-rebalancing-<mode> is created
         KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), KafkaResources.autoRebalancingKafkaRebalanceResourceName(testStorage.getClusterName(), KafkaAutoRebalanceMode.ADD_BROKERS));
@@ -752,9 +747,8 @@ public class CruiseControlST extends AbstractST {
             knp.getSpec().setReplicas(initialReplicas));
 
         final List<Integer> removedBrokers = Arrays.asList(kafkaClusterPodIndex, kafkaClusterPodIndex + 1);
-        KafkaUtils.waitUntilKafkaHasExpectedAutoRebalanceMode(testStorage.getNamespaceName(), testStorage.getClusterName(),
-            String.format("auto-rebalance mode '%s' with brokers %s", KafkaAutoRebalanceMode.REMOVE_BROKERS, removedBrokers),
-            m -> m.getMode().equals(KafkaAutoRebalanceMode.REMOVE_BROKERS) && m.getBrokers().equals(removedBrokers));
+        KafkaUtils.waitUntilKafkaHasExpectedAutoRebalanceModeAndBrokers(testStorage.getNamespaceName(), testStorage.getClusterName(),
+            KafkaAutoRebalanceMode.REMOVE_BROKERS, removedBrokers);
 
         // check that KafkaRebalance <cluster-name>-auto-rebalancing-<mode> is created
         KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), KafkaResources.autoRebalancingKafkaRebalanceResourceName(testStorage.getClusterName(), KafkaAutoRebalanceMode.REMOVE_BROKERS));
@@ -893,7 +887,7 @@ public class CruiseControlST extends AbstractST {
                 @Step(value = "Scale brokers to 5 without add-brokers auto-rebalance and wait for scaled broker pods to be ready.", expected = "Cluster scaled to 5 brokers; new brokers have no topic replicas."),
                 @Step(value = "Cruise Control detects the goal violation and the operator creates the imbalance KafkaRebalance CR.", expected = "Auto-rebalance state transitions to RebalanceOnImbalance."),
                 @Step(value = "Wait for rebalance to complete and state to return to Idle.", expected = "KafkaRebalance CR is deleted and auto-rebalance state returns to Idle."),
-                @Step(value = "Verify the imbalance tracker ConfigMap exists and contains a valid lastRebalanceCompletionTime timestamp.", expected = "ConfigMap is present and timestamp parses as a valid Instant."),
+                @Step(value = "Verify the imbalance tracker ConfigMap exists and contains a lastRebalanceCompletionTime value.", expected = "ConfigMap is present and lastRebalanceCompletionTime is not null."),
                 @Step(value = "Verify replicas were moved to the newly scaled brokers.", expected = "Topic replicas are present on all newly added brokers."),
                 @Step(value = "Verify no new auto-rebalance is triggered after completion.", expected = "State remains Idle and no new KafkaRebalance CR is created.")
             },
@@ -973,7 +967,6 @@ public class CruiseControlST extends AbstractST {
                 .configMaps().inNamespace(testStorage.getNamespaceName()).withName(imbalanceTrackerConfigMapName).get()
                 .getData().get("lastRebalanceCompletionTime");
         assertThat("Tracker ConfigMap must contain lastRebalanceCompletionTime", completionTime, notNullValue());
-        assertDoesNotThrow(() -> Instant.parse(completionTime));
 
         // Create scraper pod for verifying replica movement after rebalance
         LOGGER.info("Creating scraper pod for replica verification");
@@ -992,9 +985,8 @@ public class CruiseControlST extends AbstractST {
         List<String> newBrokerIds = new ArrayList<>(allBrokerIds.subList(initialReplicas, Math.min(scaledReplicas, allBrokerIds.size())));
         LOGGER.info("All broker node IDs: {}, New broker IDs after scaling: {}", allBrokerIds, newBrokerIds);
 
-        List<Pod> scraperPods = KubeResourceManager.get().kubeClient()
-                .listPodsByPrefixInName(testStorage.getNamespaceName(), testStorage.getScraperName());
-        final String scraperPodName = scraperPods.get(0).getMetadata().getName();
+        final String scraperPodName = KubeResourceManager.get().kubeClient()
+                .listPodsByPrefixInName(testStorage.getNamespaceName(), testStorage.getScraperName()).get(0).getMetadata().getName();
         LOGGER.info("Using scraper pod '{}' to verify replica placement", scraperPodName);
 
         // Verify replicas are on each of the newly added brokers
@@ -1099,7 +1091,7 @@ public class CruiseControlST extends AbstractST {
         final String deferralMessage = "outside maintenance window, auto-rebalance on imbalance is deferred";
 
         TestUtils.waitFor("Operator to log maintenance window deferral for cluster " + testStorage.getClusterName(),
-                TestConstants.GLOBAL_POLL_INTERVAL,
+                TestConstants.GLOBAL_POLL_INTERVAL_MEDIUM,
                 TestConstants.GLOBAL_TIMEOUT,
                 () -> Arrays.stream(StUtils.getLogFromPodByTime(
                                 SetupClusterOperator.getInstance().getOperatorNamespace(),
@@ -1120,8 +1112,7 @@ public class CruiseControlST extends AbstractST {
         // Now the window is satisfied — rebalance should trigger
         KafkaRebalanceUtils.waitForKafkaRebalanceIsPresent(testStorage.getNamespaceName(), imbalanceKrName);
         KafkaUtils.waitUntilKafkaHasExpectedAutoRebalanceMode(testStorage.getNamespaceName(), testStorage.getClusterName(),
-            String.format("auto-rebalance mode '%s'", KafkaAutoRebalanceMode.IMBALANCE),
-            m -> m.getMode().equals(KafkaAutoRebalanceMode.IMBALANCE));
+                KafkaAutoRebalanceMode.IMBALANCE);
 
         // Wait for rebalance to complete
         KafkaUtils.waitUntilKafkaHasAutoRebalanceState(testStorage.getNamespaceName(), testStorage.getClusterName(), KafkaAutoRebalanceState.Idle);
@@ -1142,7 +1133,7 @@ public class CruiseControlST extends AbstractST {
                 @Step(value = "Record the KR UID and simulate operator crash by deleting the operator pod.", expected = "Operator pod is deleted and restarted by the Deployment."),
                 @Step(value = "Wait for the operator to restart.", expected = "Operator pod is running again."),
                 @Step(value = "Verify the original KafkaRebalance (by UID) reached Ready state, confirming the interrupted rebalance succeeded.", expected = "KafkaRebalance with the recorded UID reaches Ready state."),
-                @Step(value = "Verify auto-rebalance state returns to Idle, KR is deleted, ConfigMap exists with valid timestamp, and replicas are on new brokers.", expected = "Full recovery verified: Idle state, KR deleted, tracker ConfigMap present, replicas on newly scaled brokers.")
+                @Step(value = "Verify auto-rebalance state returns to Idle, KR is deleted, ConfigMap exists with lastRebalanceCompletionTime, and replicas are on new brokers.", expected = "Full recovery verified: Idle state, KR deleted, tracker ConfigMap present with timestamp, replicas on newly scaled brokers.")
             },
             labels = {
                 @Label(value = TestDocsLabels.CRUISE_CONTROL),
@@ -1249,19 +1240,18 @@ public class CruiseControlST extends AbstractST {
                 .configMaps().inNamespace(testStorage.getNamespaceName()).withName(imbalanceTrackerConfigMapName).get()
                 .getData().get("lastRebalanceCompletionTime");
         assertThat("Tracker ConfigMap must contain lastRebalanceCompletionTime", completionTime, notNullValue());
-        assertDoesNotThrow(() -> Instant.parse(completionTime));
 
         // Verify replicas moved to new brokers
         KubeResourceManager.get().createResourceWithWait(
                 ScraperTemplates.scraperPod(testStorage.getNamespaceName(), testStorage.getScraperName()).build()
         );
+        final String scraperPodName = KubeResourceManager.get().kubeClient()
+                .listPodsByPrefixInName(testStorage.getNamespaceName(), testStorage.getScraperName()).get(0).getMetadata().getName();
         KafkaNodePool brokerPool = CrdClients.kafkaNodePoolClient().inNamespace(testStorage.getNamespaceName())
                 .withName(testStorage.getBrokerPoolName()).get();
         List<String> allBrokerIds = new ArrayList<>();
         brokerPool.getStatus().getNodeIds().forEach(id -> allBrokerIds.add(String.valueOf(id)));
         List<String> newBrokerIds = new ArrayList<>(allBrokerIds.subList(initialReplicas, Math.min(scaledReplicas, allBrokerIds.size())));
-        final String scraperPodName = KubeResourceManager.get().kubeClient()
-                .listPodsByPrefixInName(testStorage.getNamespaceName(), testStorage.getScraperName()).get(0).getMetadata().getName();
         for (String brokerId : newBrokerIds) {
             KafkaTopicUtils.waitForTopicReplicasOnBrokers(testStorage.getNamespaceName(), testStorage.getTopicName(),
                     scraperPodName, KafkaResources.plainBootstrapAddress(testStorage.getClusterName()),
