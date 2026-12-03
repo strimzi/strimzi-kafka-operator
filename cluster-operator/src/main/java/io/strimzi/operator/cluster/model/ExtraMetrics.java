@@ -38,7 +38,6 @@ import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.MtlsAuthenticationConfiguration;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.ServiceAccountAuthenticationConfiguration;
-import io.strimzi.operator.cluster.model.clustersecurity.kafka.TlsEncryptionConfiguration;
 import io.strimzi.operator.cluster.model.logging.LoggingModel;
 import io.strimzi.operator.cluster.model.logging.SupportsLogging;
 import io.strimzi.operator.cluster.model.metrics.MetricsModel;
@@ -299,10 +298,6 @@ public class ExtraMetrics extends AbstractModel implements SupportsLogging {
                 .build();
     }
 
-    private boolean isTlsEnabled() {
-        return securityContext.encryption() instanceof TlsEncryptionConfiguration;
-    }
-
     /**
      * Collects the names of the Secrets which the Kubernetes Secret config provider needs to read.
      *
@@ -311,7 +306,7 @@ public class ExtraMetrics extends AbstractModel implements SupportsLogging {
     /* test */ Set<String> secretsToAllowAccessTo() {
         Set<String> secrets = new HashSet<>();
 
-        if (isTlsEnabled()) {
+        if (securityContext.usesTlsEncryption()) {
             secrets.add(KafkaResources.trustBundleSecretName(cluster));
 
             if (securityContext.authentication() instanceof MtlsAuthenticationConfiguration) {
@@ -386,7 +381,7 @@ public class ExtraMetrics extends AbstractModel implements SupportsLogging {
 
         volumeList.add(VolumeUtils.createTempDirVolume(templatePod));
 
-        if (isTlsEnabled()) {
+        if (securityContext.usesTlsEncryption()) {
             // Needed by the Kubernetes Secret config provider to load the certificates from Secrets
             volumeList.add(VolumeUtils.createServiceAccountVolume());
         }
@@ -409,7 +404,7 @@ public class ExtraMetrics extends AbstractModel implements SupportsLogging {
 
         volumeList.add(VolumeUtils.createTempDirVolumeMount());
 
-        if (isTlsEnabled()) {
+        if (securityContext.usesTlsEncryption()) {
             volumeList.add(VolumeUtils.createServiceAccountVolumeMount());
         }
 

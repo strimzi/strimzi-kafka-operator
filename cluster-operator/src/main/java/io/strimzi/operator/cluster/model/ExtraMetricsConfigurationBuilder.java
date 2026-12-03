@@ -9,7 +9,6 @@ import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.MtlsAuthenticationConfiguration;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.ServiceAccountAuthenticationConfiguration;
-import io.strimzi.operator.cluster.model.clustersecurity.kafka.TlsEncryptionConfiguration;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -54,7 +53,7 @@ public class ExtraMetricsConfigurationBuilder {
      */
     @SuppressWarnings("checkstyle:NoFullyQualifiedClassNames") // False positive, fully qualified class names used in strings
     public ExtraMetricsConfigurationBuilder withSecurity(KafkaClusterSecurityContext securityContext) {
-        boolean tls = securityContext.encryption() instanceof TlsEncryptionConfiguration;
+        boolean tls = securityContext.usesTlsEncryption();
         boolean serviceAccount = securityContext.authentication() instanceof ServiceAccountAuthenticationConfiguration;
 
         writer.println("security.protocol=" + (serviceAccount ? "SASL_" : "") + (tls ? "SSL" : "PLAINTEXT"));
