@@ -64,7 +64,7 @@ fi
 
 # Generate and print the config file
 echo "Starting Cruise Control with configuration:"
-"$CRUISE_CONTROL_HOME"/cruise_control_config_generator.sh | tee /tmp/cruisecontrol.properties | sed -e 's/password=.*/password=[hidden]/g'
+"$CRUISE_CONTROL_HOME"/cruise_control_config_generator.sh | tee /tmp/cruisecontrol.properties | sed -e 's/password=.*/password=[hidden]/g' -e 's/ssl.keystore.key=.*/ssl.keystore.key=[hidden]/g' -e 's/ssl.keystore.certificate.chain=.*/ssl.keystore.certificate.chain=[hidden]/g' -e 's/ssl.truststore.certificates=.*/ssl.truststore.certificates=[hidden]/g'
 echo ""
 
 # JVM performance options

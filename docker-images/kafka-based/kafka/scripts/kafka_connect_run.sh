@@ -15,7 +15,7 @@ mkdir -p /tmp/kafka
 
 # Generate and print the config file
 echo "Starting Kafka Connect with configuration:"
-tee /tmp/strimzi-connect.properties < "/opt/kafka/custom-config/kafka-connect.properties" | sed -e 's/sasl.jaas.config=.*/sasl.jaas.config=[hidden]/g'
+tee /tmp/strimzi-connect.properties < "/opt/kafka/custom-config/kafka-connect.properties" | sed -e 's/sasl.jaas.config=.*/sasl.jaas.config=[hidden]/g' -e 's/ssl.keystore.key=.*/ssl.keystore.key=[hidden]/g' -e 's/ssl.keystore.certificate.chain=.*/ssl.keystore.certificate.chain=[hidden]/g' -e 's/ssl.truststore.certificates=.*/ssl.truststore.certificates=[hidden]/g'
 echo ""
 
 # Disable Kafka's GC logging (which logs to a file)...
