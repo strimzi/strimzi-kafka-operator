@@ -100,6 +100,8 @@ public class ExtraMetricsTest {
                             .build())
                 .endKafka()
                 .withNewExtraMetrics()
+                    .withNewPrometheusEndpoint()
+                    .endPrometheusEndpoint()
                     .withImage("my-image:latest")
                     .withGroupRegex("my-group-.*")
                     .withTopicRegex("my-topic-.*")
@@ -205,6 +207,8 @@ public class ExtraMetricsTest {
         Kafka resource = new KafkaBuilder(KAFKA)
                 .editSpec()
                     .withNewExtraMetrics()
+                        .withNewPrometheusEndpoint()
+                        .endPrometheusEndpoint()
                     .endExtraMetrics()
                 .endSpec()
                 .build();

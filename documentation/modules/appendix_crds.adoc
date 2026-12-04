@@ -1889,6 +1889,9 @@ Used in: xref:type-KafkaSpec-{context}[`KafkaSpec`]
 |collectionIntervalMs
 |integer
 |Interval between metric collection cycles in milliseconds. Defaults to 30000.
+|prometheusEndpoint
+|xref:type-ExtraMetricsPrometheusEndpoint-{context}[`ExtraMetricsPrometheusEndpoint`]
+|Configuration of the Prometheus endpoint where Extra Metrics exposes the collected metrics.
 |config
 |map
 |Kafka Admin client configuration used by Extra Metrics. Properties with the following prefixes cannot be set: ssl., sasl., security., bootstrap.servers, config.providers (with the exception of: ssl.endpoint.identification.algorithm, ssl.cipher.suites, ssl.protocol, ssl.enabled.protocols). 
@@ -1910,6 +1913,17 @@ Used in: xref:type-KafkaSpec-{context}[`KafkaSpec`]
 |template
 |xref:type-ExtraMetricsTemplate-{context}[`ExtraMetricsTemplate`]
 |Customization of deployment templates and pods.
+|====
+
+[id='type-ExtraMetricsPrometheusEndpoint-{context}']
+= `ExtraMetricsPrometheusEndpoint` schema reference
+
+Used in: xref:type-ExtraMetricsSpec-{context}[`ExtraMetricsSpec`]
+
+
+[cols="2,2,3a",options="header"]
+|====
+|Property |Property type |Description
 |====
 
 [id='type-ExtraMetricsTemplate-{context}']

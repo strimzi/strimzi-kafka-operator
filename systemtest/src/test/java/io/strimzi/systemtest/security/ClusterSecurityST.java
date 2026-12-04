@@ -133,6 +133,8 @@ class ClusterSecurityST extends AbstractST {
                         .endMetadata()
                         .editSpec()
                             .withNewExtraMetrics()
+                                .withNewPrometheusEndpoint()
+                                .endPrometheusEndpoint()
                             .endExtraMetrics()
                             .editKafka()
                                 .withNewKafkaAuthorizationSimple()

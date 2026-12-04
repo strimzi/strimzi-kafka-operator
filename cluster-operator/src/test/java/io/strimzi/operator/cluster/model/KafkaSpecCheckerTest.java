@@ -779,6 +779,8 @@ public class KafkaSpecCheckerTest {
                     .withNewKafkaExporter()
                     .endKafkaExporter()
                     .withNewExtraMetrics()
+                        .withNewPrometheusEndpoint()
+                        .endPrometheusEndpoint()
                     .endExtraMetrics()
                 .endSpec()
                 .build();
@@ -813,6 +815,8 @@ public class KafkaSpecCheckerTest {
         Kafka kafka = new KafkaBuilder(KAFKA)
                 .editSpec()
                     .withNewExtraMetrics()
+                        .withNewPrometheusEndpoint()
+                        .endPrometheusEndpoint()
                     .endExtraMetrics()
                 .endSpec()
                 .build();
