@@ -5,6 +5,7 @@
 package io.strimzi.api.kafka.model.kafka.extrametrics;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.strimzi.api.kafka.model.common.Constants;
@@ -35,7 +36,7 @@ import java.util.Map;
 @JsonInclude(JsonInclude.Include.NON_DEFAULT)
 @JsonPropertyOrder({
     "image", "groupRegex", "groupExcludeRegex", "topicRegex", "topicExcludeRegex",
-    "collectionIntervalMs", "config", "logging", "jvmOptions", "resources", "livenessProbe", "readinessProbe", "template"})
+    "collectionIntervalMs", "prometheusEndpoint", "config", "logging", "jvmOptions", "resources", "livenessProbe", "readinessProbe", "template"})
 @EqualsAndHashCode
 @ToString
 public class ExtraMetricsSpec implements HasConfigurableLogging, HasLivenessProbe, HasReadinessProbe, UnknownPropertyPreserving {
@@ -54,6 +55,7 @@ public class ExtraMetricsSpec implements HasConfigurableLogging, HasLivenessProb
     private String topicRegex = ".*";
     private String topicExcludeRegex;
     private Long collectionIntervalMs;
+    private ExtraMetricsPrometheusEndpoint prometheusEndpoint;
     private Map<String, Object> config = new HashMap<>(0);
     private Logging logging;
     private JvmOptions jvmOptions;
@@ -127,6 +129,17 @@ public class ExtraMetricsSpec implements HasConfigurableLogging, HasLivenessProb
 
     public void setCollectionIntervalMs(Long collectionIntervalMs) {
         this.collectionIntervalMs = collectionIntervalMs;
+    }
+
+    @Description("Configuration of the Prometheus endpoint where Extra Metrics exposes the collected metrics.")
+    @JsonProperty(required = true)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public ExtraMetricsPrometheusEndpoint getPrometheusEndpoint() {
+        return prometheusEndpoint;
+    }
+
+    public void setPrometheusEndpoint(ExtraMetricsPrometheusEndpoint prometheusEndpoint) {
+        this.prometheusEndpoint = prometheusEndpoint;
     }
 
     @Description("Kafka Admin client configuration used by Extra Metrics. "

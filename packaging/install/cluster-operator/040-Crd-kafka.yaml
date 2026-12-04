@@ -5885,6 +5885,9 @@ spec:
                     type: integer
                     minimum: 1
                     description: Interval between metric collection cycles in milliseconds. Defaults to 30000.
+                  prometheusEndpoint:
+                    type: object
+                    description: Configuration of the Prometheus endpoint where Extra Metrics exposes the collected metrics.
                   config:
                     x-kubernetes-preserve-unknown-fields: true
                     type: object
@@ -6926,6 +6929,8 @@ spec:
                             description: "Maximum number of unavailable pods to allow automatic Pod eviction. A Pod eviction is allowed when the `maxUnavailable` number of pods or fewer are unavailable after the eviction. Setting this value to 0 prevents all voluntary evictions, so the pods must be evicted manually. Defaults to 1."
                         description: Template for the Pod Disruption Budget for Extra Metrics pods.
                     description: Customization of deployment templates and pods.
+                required:
+                - prometheusEndpoint
                 description: "Configuration of the Extra Metrics component. It provides additional metrics, for example lag of consumer group at topic/partition."
               maintenanceTimeWindows:
                 type: array

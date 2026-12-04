@@ -187,6 +187,8 @@ public class NetworkPoliciesST extends AbstractST {
                 .withNewKafkaExporter()
                 .endKafkaExporter()
                 .withNewExtraMetrics()
+                    .withNewPrometheusEndpoint()
+                    .endPrometheusEndpoint()
                 .endExtraMetrics()
             .endSpec()
             .build(),

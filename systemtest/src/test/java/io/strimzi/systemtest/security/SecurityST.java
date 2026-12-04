@@ -595,6 +595,8 @@ class SecurityST extends AbstractST {
                 .withNewKafkaExporter()
                 .endKafkaExporter()
                 .withNewExtraMetrics()
+                    .withNewPrometheusEndpoint()
+                    .endPrometheusEndpoint()
                 .endExtraMetrics()
             .endSpec()
             .build();

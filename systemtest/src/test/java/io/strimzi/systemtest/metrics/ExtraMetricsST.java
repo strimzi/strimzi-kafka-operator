@@ -18,6 +18,7 @@ import io.strimzi.api.kafka.model.common.JvmOptionsBuilder;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsSpec;
+import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsSpecBuilder;
 import io.strimzi.systemtest.AbstractST;
 import io.strimzi.systemtest.Environment;
 import io.strimzi.systemtest.TestConstants;
@@ -156,7 +157,7 @@ public class ExtraMetricsST extends AbstractST {
         KafkaUtils.replace(testStorage.getNamespaceName(), testStorage.getClusterName(), kafka -> kafka.getSpec().setExtraMetrics(null));
         DeploymentUtils.waitForDeploymentDeletion(testStorage.getNamespaceName(), extraMetricsName);
 
-        KafkaUtils.replace(testStorage.getNamespaceName(), testStorage.getClusterName(), kafka -> kafka.getSpec().setExtraMetrics(new ExtraMetricsSpec()));
+        KafkaUtils.replace(testStorage.getNamespaceName(), testStorage.getClusterName(), kafka -> kafka.getSpec().setExtraMetrics(defaultExtraMetricsSpec()));
         DeploymentUtils.waitForDeploymentAndPodsReady(testStorage.getNamespaceName(), extraMetricsName, 1);
 
         // The Pod was recreated, so the metrics have to be collected again from the new Pod
@@ -316,6 +317,16 @@ public class ExtraMetricsST extends AbstractST {
     }
 
     /**
+     * @return  The default Extra Metrics configuration used by the test class
+     */
+    private static ExtraMetricsSpec defaultExtraMetricsSpec() {
+        return new ExtraMetricsSpecBuilder()
+            .withNewPrometheusEndpoint()
+            .endPrometheusEndpoint()
+            .build();
+    }
+
+    /**
      * All test cases share one Kafka cluster, so the default Extra Metrics configuration is restored after each test case. This
      * happens also when the test case fails, so the following test cases always start from the default configuration.
      */
@@ -327,13 +338,13 @@ public class ExtraMetricsST extends AbstractST {
         final ExtraMetricsSpec current = kafkaClient().inNamespace(namespaceName).withName(clusterName).get().getSpec().getExtraMetrics();
 
         // Check whether current config is the same as default used for the test class
-        if (new ExtraMetricsSpec().equals(current)) {
+        if (defaultExtraMetricsSpec().equals(current)) {
             LOGGER.debug("Current Extra Metrics configuration in Kafka: {}/{} is the same as default one, no need to restore it", namespaceName, clusterName);
             return;
         }
 
         LOGGER.info("Restoring the default Extra Metrics configuration in Kafka: {}/{}", namespaceName, clusterName);
-        KafkaUtils.replace(namespaceName, clusterName, kafka -> kafka.getSpec().setExtraMetrics(new ExtraMetricsSpec()));
+        KafkaUtils.replace(namespaceName, clusterName, kafka -> kafka.getSpec().setExtraMetrics(defaultExtraMetricsSpec()));
         KafkaUtils.waitForKafkaStatusUpdate(namespaceName, clusterName);
         DeploymentUtils.waitForDeploymentAndPodsReady(namespaceName, extraMetricsName, 1);
         waitForCollectionAfterRoll();
@@ -358,8 +369,7 @@ public class ExtraMetricsST extends AbstractST {
         KubeResourceManager.get().createResourceWithWait(
             KafkaTemplates.kafka(testStorage.getNamespaceName(), testStorage.getClusterName(), 1)
                 .editSpec()
-                    .withNewExtraMetrics()
-                    .endExtraMetrics()
+                    .withExtraMetrics(defaultExtraMetricsSpec())
                 .endSpec()
                 .build(),
             ScraperTemplates.scraperPod(testStorage.getNamespaceName(), scraperName).build()

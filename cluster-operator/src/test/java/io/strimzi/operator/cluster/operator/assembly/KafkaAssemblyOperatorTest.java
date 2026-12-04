@@ -45,7 +45,7 @@ import io.strimzi.api.kafka.model.kafka.entityoperator.EntityUserOperatorSpecBui
 import io.strimzi.api.kafka.model.kafka.exporter.KafkaExporterResources;
 import io.strimzi.api.kafka.model.kafka.exporter.KafkaExporterSpec;
 import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
-import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsSpec;
+import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsSpecBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListener;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListenerBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
@@ -752,7 +752,7 @@ public class KafkaAssemblyOperatorTest {
                     .endKafka()
                     .withEntityOperator(eoConfig)
                     .withKafkaExporter(metrics ? new KafkaExporterSpec() : null)
-                    .withExtraMetrics(metrics ? new ExtraMetricsSpec() : null)
+                    .withExtraMetrics(metrics ? new ExtraMetricsSpecBuilder().withNewPrometheusEndpoint().endPrometheusEndpoint().build() : null)
                 .endSpec()
                 .build();
 
