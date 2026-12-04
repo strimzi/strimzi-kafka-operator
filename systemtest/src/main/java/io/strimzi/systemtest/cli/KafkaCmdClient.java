@@ -6,6 +6,7 @@ package io.strimzi.systemtest.cli;
 
 import io.skodjob.kubetest4j.resources.KubeResourceManager;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -43,13 +44,15 @@ public class KafkaCmdClient {
                     + bootstrapServer + " --entity-type " + entityType + " --entity-name " + entityName + " --describe").out();
     }
 
-    public static String describeKafkaBrokerDefaultsUsingPodCli(String namespaceName, String podName, String bootstrapServer) {
-        return describeKafkaEntityDefaultsUsingPodCli(namespaceName, podName, bootstrapServer, "brokers");
+    public static String describeKafkaBrokerDefaultsUsingPodCli(String namespaceName, String podName, String bootstrapServer, String... options) {
+        return describeKafkaEntityDefaultsUsingPodCli(namespaceName, podName, bootstrapServer, "brokers", options);
     }
 
-    public static String describeKafkaEntityDefaultsUsingPodCli(String namespaceName, String podName, String bootstrapServer, String entityType) {
-        return KubeResourceManager.get().kubeCmdClient().inNamespace(namespaceName).execInPod(podName, "/bin/bash", "-c", "bin/kafka-configs.sh --bootstrap-server "
-                + bootstrapServer + " --entity-type " + entityType + " --entity-default --describe").out();
+    public static String describeKafkaEntityDefaultsUsingPodCli(String namespaceName, String podName, String bootstrapServer, String entityType, String... options) {
+        List<String> command = new ArrayList<>(List.of("/opt/kafka/bin/kafka-configs.sh", "--bootstrap-server", bootstrapServer,
+                "--entity-type", entityType, "--entity-default", "--describe"));
+        command.addAll(List.of(options));
+        return KubeResourceManager.get().kubeCmdClient().inNamespace(namespaceName).execInPod(podName, command.toArray(String[]::new)).out();
     }
 
     public static String updateFeatureUsingPodCli(String namespaceName, String podName, String bootstrapServer, String featureName, String featureValue) {

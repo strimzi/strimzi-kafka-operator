@@ -280,18 +280,7 @@ public class KafkaUtils {
 
         // the check/describe for a dynamic change is different depending on the property being cluster-wide or per-broker
         if (Scope.valueOf(scope).equals(Scope.CLUSTER_WIDE)) {
-            TestUtils.waitFor("cluster-wide dyn.configuration to change", TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.RECONCILIATION_INTERVAL + Duration.ofSeconds(10).toMillis(), () -> {
-                String result = KafkaCmdClient.describeKafkaBrokerDefaultsUsingPodCli(namespaceName, scraperPodName, bootstrapServer);
-
-                LOGGER.debug("This is cluster-wide dyn.configuration {}", result);
-
-                if (!result.contains(configName + "=" + value)) {
-                    LOGGER.error("Cluster-wide configuration doesn't contain {} with value {}", configName, value);
-                    LOGGER.error("Kafka configuration {}", result);
-                    return false;
-                }
-                return true;
-            });
+            waitForClusterWideConfiguration(namespaceName, scraperPodName, bootstrapServer, configName, value);
         } else {
             for (Pod pod : brokerPods) {
                 TestUtils.waitFor("dyn.configuration to change", TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.RECONCILIATION_INTERVAL + Duration.ofSeconds(10).toMillis(), () -> {
@@ -309,6 +298,16 @@ public class KafkaUtils {
             }
         }
         return true;
+    }
+
+    public static void waitForClusterWideConfiguration(String namespaceName, String scraperPodName, String bootstrapServer,
+                                                       String configName, String value, String... cliOptions) {
+        TestUtils.waitFor("cluster-wide configuration " + configName + "=" + value, TestConstants.GLOBAL_POLL_INTERVAL,
+            TestConstants.RECONCILIATION_INTERVAL + Duration.ofSeconds(10).toMillis(), () -> {
+                String result = KafkaCmdClient.describeKafkaBrokerDefaultsUsingPodCli(namespaceName, scraperPodName, bootstrapServer, cliOptions);
+                LOGGER.debug("Cluster-wide configuration: {}", result);
+                return result.contains(configName + "=" + value);
+            });
     }
 
     /**
