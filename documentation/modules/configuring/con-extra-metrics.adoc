@@ -38,6 +38,7 @@ spec:
   kafka:
     # ...
   extraMetrics:
+    prometheusEndpoint: {}
     # ...
 ----
 
