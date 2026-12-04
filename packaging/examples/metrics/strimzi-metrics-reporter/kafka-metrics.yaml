@@ -65,3 +65,4 @@ spec:
   extraMetrics:
     topicRegex: ".*"
     groupRegex: ".*"
+    prometheusEndpoint: {}

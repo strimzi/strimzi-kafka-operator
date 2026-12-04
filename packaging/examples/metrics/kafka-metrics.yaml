@@ -71,6 +71,7 @@ spec:
   extraMetrics:
     topicRegex: ".*"
     groupRegex: ".*"
+    prometheusEndpoint: {}
 ---
 kind: ConfigMap
 apiVersion: v1
