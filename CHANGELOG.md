@@ -13,6 +13,7 @@
 * Add support for running an automatic rebalancing when a goal violation is detected by Cruise Control
 * Add new metric `strimzi_reconciliations_in_progress_start_time_seconds` to the Cluster, Topic, and User Operators with the start time of currently running reconciliations to help detect stuck reconciliations
 * Update Strimzi metrics-reporter to 0.5.0
+* Update HTTP bridge to 1.3.0
 
 ### Major changes, deprecations, and removals
 
