@@ -26,6 +26,15 @@ public class UserOperatorPerformanceReporter extends BasePerformanceReporter {
     private static final Logger LOGGER = LogManager.getLogger(UserOperatorPerformanceReporter.class);
 
     /**
+     * Creates a new builder for a single User Operator performance report.
+     *
+     * @return  New User Operator performance data builder
+     */
+    public UserOperatorDataBuilder builder() {
+        return new UserOperatorDataBuilder(this);
+    }
+
+    /**
      * Resolves the directory path for storing performance logs based on the Kafka User Operator use case.
      * This overridden method constructs a unique directory path by incorporating various performance attributes,
      * making the logs easily traceable and aligned with specific test conditions.
