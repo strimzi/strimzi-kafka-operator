@@ -147,6 +147,30 @@ public class UtilTest {
     }
 
     @Test
+    public void testMaintenanceTimeWindowsSatisfiedWithInvalidWindowBeforeAMatchingOne() {
+        // Create a time: 2026-05-02 14:30:00 GMT (Friday)
+        ZonedDateTime zdt = ZonedDateTime.of(2026, 5, 2, 14, 30, 0, 0, ZoneId.of("GMT"));
+
+        // The first entry is not a cron expression; the second matches and must still apply
+        List<String> maintenanceWindows = List.of("not a cron expression", "0 30 14 * * ?");
+
+        boolean result = Util.isMaintenanceTimeWindowsSatisfied(Reconciliation.DUMMY_RECONCILIATION, maintenanceWindows, zdt.toInstant());
+
+        assertThat(result, is(true));
+    }
+
+    @Test
+    public void testMaintenanceTimeWindowsSatisfiedWithOnlyInvalidWindows() {
+        ZonedDateTime zdt = ZonedDateTime.of(2026, 5, 2, 14, 30, 0, 0, ZoneId.of("GMT"));
+
+        List<String> maintenanceWindows = List.of("not a cron expression", "still not one");
+
+        boolean result = Util.isMaintenanceTimeWindowsSatisfied(Reconciliation.DUMMY_RECONCILIATION, maintenanceWindows, zdt.toInstant());
+
+        assertThat(result, is(false));
+    }
+
+    @Test
     public void testMaintenanceTimeWindowsSatisfiedWithMultipleWindowsNoneMatch() {
         // Create a time: 2026-05-02 14:30:00 GMT (Friday)
         ZonedDateTime zdt = ZonedDateTime.of(2026, 5, 2, 14, 30, 0, 0, ZoneId.of("GMT"));

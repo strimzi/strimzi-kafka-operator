@@ -250,8 +250,10 @@ public class Util {
                     return true;
                 }
             } catch (ParseException e) {
+                // A single malformed entry must not disable the windows around it: skipping it
+                // keeps the remaining, valid windows in effect for certificate renewals.
                 LOGGER.warnCr(reconciliation, "The provided maintenance time windows list contains {} which is not a valid cron expression", cron);
-                return false;
+                continue;
             }
         }
 
