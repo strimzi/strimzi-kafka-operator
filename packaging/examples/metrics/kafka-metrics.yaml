@@ -68,9 +68,10 @@ spec:
   entityOperator:
     topicOperator: {}
     userOperator: {}
-  kafkaExporter:
+  extraMetrics:
     topicRegex: ".*"
     groupRegex: ".*"
+    prometheusEndpoint: {}
 ---
 kind: ConfigMap
 apiVersion: v1

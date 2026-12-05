@@ -62,6 +62,7 @@ spec:
   entityOperator:
     topicOperator: {}
     userOperator: {}
-  kafkaExporter:
+  extraMetrics:
     topicRegex: ".*"
     groupRegex: ".*"
+    prometheusEndpoint: {}
