@@ -37,6 +37,10 @@
   Changing this field will result in rolling update of the cluster.
 * Starting with the 1.6.0 release, Strimzi will allow only TLS 1.3 connections between Apache Kafka and its clients by default. 
   If needed, support for older TLS versions can be enabled manually.
+* Starting with the 1.5.0 release, the `STRIMZI_PKCS12_KEYSTORE_GENERATION` environment variable in the Cluster Operator and User Operator will be set to `false` by default.
+  PKCS12 keystores and their passwords will no longer be generated in the CA and `KafkaUser` Secrets unless this environment variable is explicitly set to `true`.
+  The environment variable and the support for generating PKCS12 keystores will be removed completely in the 1.8.0 release.
+  Make sure your applications use the PEM format certificates instead.
 
 ## 1.3.0
 
