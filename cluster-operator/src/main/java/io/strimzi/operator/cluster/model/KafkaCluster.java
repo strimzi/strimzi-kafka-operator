@@ -1101,7 +1101,7 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
                     .withNewMetadata()
                         .withName(ingressName)
                         .withLabels(labels.withAdditionalLabels(Util.mergeLabelsOrAnnotations(TemplateUtils.labels(templateBootstrapIngress), ListenersUtils.bootstrapLabels(listener))).toMap())
-                        .withAnnotations(Util.mergeLabelsOrAnnotations(generateInternalIngressAnnotations(), TemplateUtils.annotations(templateBootstrapIngress), ListenersUtils.bootstrapAnnotations(listener)))
+                        .withAnnotations(Util.mergeLabelsOrAnnotations(generateInternalIngressAnnotations(ingressClass), TemplateUtils.annotations(templateBootstrapIngress), ListenersUtils.bootstrapAnnotations(listener)))
                         .withNamespace(namespace)
                         .withOwnerReferences(ownerReference)
                     .endMetadata()
@@ -1163,7 +1163,7 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
                                 .withNewMetadata()
                                     .withName(ingressName)
                                     .withLabels(pool.labels.withAdditionalLabels(Util.mergeLabelsOrAnnotations(TemplateUtils.labels(pool.templatePerBrokerIngress), ListenersUtils.brokerLabels(listener, node))).toMap())
-                                    .withAnnotations(Util.mergeLabelsOrAnnotations(generateInternalIngressAnnotations(), TemplateUtils.annotations(pool.templatePerBrokerIngress), ListenersUtils.brokerAnnotations(listener, node)))
+                                    .withAnnotations(Util.mergeLabelsOrAnnotations(generateInternalIngressAnnotations(ingressClass), TemplateUtils.annotations(pool.templatePerBrokerIngress), ListenersUtils.brokerAnnotations(listener, node)))
                                     .withNamespace(namespace)
                                     .withOwnerReferences(pool.ownerReference)
                                 .endMetadata()
@@ -1186,14 +1186,19 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
     /**
      * Generates the annotations needed to configure the Ingress as TLS passthrough
      *
+     * @param ingressClass  Ingress class configured for the listener
+     *
      * @return Map with the annotations
      */
-    private Map<String, String> generateInternalIngressAnnotations() {
+    private Map<String, String> generateInternalIngressAnnotations(String ingressClass) {
         Map<String, String> internalAnnotations = new HashMap<>(3);
 
         internalAnnotations.put("ingress.kubernetes.io/ssl-passthrough", "true");
-        internalAnnotations.put("nginx.ingress.kubernetes.io/ssl-passthrough", "true");
-        internalAnnotations.put("nginx.ingress.kubernetes.io/backend-protocol", "HTTPS");
+
+        if (ingressClass == null || ingressClass.equals("nginx") || ingressClass.startsWith("nginx-")) {
+            internalAnnotations.put("nginx.ingress.kubernetes.io/ssl-passthrough", "true");
+            internalAnnotations.put("nginx.ingress.kubernetes.io/backend-protocol", "HTTPS");
+        }
 
         return internalAnnotations;
     }

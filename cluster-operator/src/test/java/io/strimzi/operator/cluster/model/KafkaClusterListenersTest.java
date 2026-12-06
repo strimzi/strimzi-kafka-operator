@@ -1982,6 +1982,8 @@ public class KafkaClusterListenersTest {
         assertThat(bootstrapIngresses.get(0).getMetadata().getName(), is(KafkaResources.bootstrapServiceName(CLUSTER)));
         assertThat(bootstrapIngresses.get(0).getSpec().getIngressClassName(), is(nullValue()));
         assertThat(bootstrapIngresses.get(0).getMetadata().getAnnotations().get("dns-annotation"), is("my-kafka-bootstrap.com"));
+        assertThat(bootstrapIngresses.get(0).getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/ssl-passthrough"), is("true"));
+        assertThat(bootstrapIngresses.get(0).getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/backend-protocol"), is("HTTPS"));
         assertThat(bootstrapIngresses.get(0).getMetadata().getLabels().get("label"), is("label-value"));
         assertThat(bootstrapIngresses.get(0).getSpec().getTls().size(), is(1));
         assertThat(bootstrapIngresses.get(0).getSpec().getTls().get(0).getHosts().size(), is(1));
@@ -2009,6 +2011,8 @@ public class KafkaClusterListenersTest {
 
             assertThat(ingress.getSpec().getIngressClassName(), is(nullValue()));
             assertThat(ingress.getMetadata().getAnnotations().get("dns-annotation"), oneOf("my-kafka-broker-3.com", "my-kafka-broker-4.com", "my-kafka-broker-5.com", "my-kafka-broker-6.com", "my-kafka-broker-7.com"));
+            assertThat(ingress.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/ssl-passthrough"), is("true"));
+            assertThat(ingress.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/backend-protocol"), is("HTTPS"));
             assertThat(ingress.getMetadata().getLabels().get("label"), oneOf("label-value-3", "label-value-4", "label-value-5", "label-value-6", "label-value-7"));
             assertThat(ingress.getSpec().getIngressClassName(), is(nullValue()));
             assertThat(ingress.getSpec().getTls().size(), is(1));
@@ -2077,6 +2081,8 @@ public class KafkaClusterListenersTest {
          // Check bootstrap ingress
         Ingress bing = kc.generateExternalBootstrapIngresses().get(0);
         assertThat(bing.getSpec().getIngressClassName(), is("nginx-internal"));
+        assertThat(bing.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/ssl-passthrough"), is("true"));
+        assertThat(bing.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/backend-protocol"), is("HTTPS"));
 
         // Check per pod ingress
         List<Ingress> ingresses = kc.generateExternalIngresses();
@@ -2084,6 +2090,82 @@ public class KafkaClusterListenersTest {
 
         for (Ingress ingress : ingresses)    {
             assertThat(ingress.getSpec().getIngressClassName(), is("nginx-internal"));
+            assertThat(ingress.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/ssl-passthrough"), is("true"));
+            assertThat(ingress.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/backend-protocol"), is("HTTPS"));
+        }
+    }
+
+    @Test
+    public void testExternalIngressNonNginxClass() {
+        GenericKafkaListenerConfigurationBroker broker3 = new GenericKafkaListenerConfigurationBrokerBuilder()
+                .withHost("my-kafka-broker-3.com")
+                .withBroker(3)
+                .withAnnotations(Map.of("broker-annotation", "broker-value-3"))
+                .build();
+
+        GenericKafkaListenerConfigurationBroker broker4 = new GenericKafkaListenerConfigurationBrokerBuilder()
+                .withHost("my-kafka-broker-4.com")
+                .withBroker(4)
+                .withAnnotations(Map.of("broker-annotation", "broker-value-4"))
+                .build();
+
+        GenericKafkaListenerConfigurationBroker broker5 = new GenericKafkaListenerConfigurationBrokerBuilder()
+                .withHost("my-kafka-broker-5.com")
+                .withBroker(5)
+                .withAnnotations(Map.of("broker-annotation", "broker-value-5"))
+                .build();
+
+        GenericKafkaListenerConfigurationBroker broker6 = new GenericKafkaListenerConfigurationBrokerBuilder()
+                .withHost("my-kafka-broker-6.com")
+                .withBroker(6)
+                .withAnnotations(Map.of("broker-annotation", "broker-value-6"))
+                .build();
+
+        GenericKafkaListenerConfigurationBroker broker7 = new GenericKafkaListenerConfigurationBrokerBuilder()
+                .withHost("my-kafka-broker-7.com")
+                .withBroker(7)
+                .withAnnotations(Map.of("broker-annotation", "broker-value-7"))
+                .build();
+
+        Kafka kafkaAssembly = new KafkaBuilder(KAFKA)
+                .editSpec()
+                    .editKafka()
+                        .withListeners(new GenericKafkaListenerBuilder()
+                                .withName("external")
+                                .withPort(9094)
+                                .withType(KafkaListenerType.INGRESS)
+                                .withTls(true)
+                                .withNewConfiguration()
+                                    .withControllerClass("haproxy")
+                                    .withNewBootstrap()
+                                        .withHost("my-kafka-bootstrap.com")
+                                        .withAnnotations(Map.of("bootstrap-annotation", "bootstrap-value"))
+                                    .endBootstrap()
+                                    .withBrokers(broker3, broker4, broker5, broker6, broker7)
+                                .endConfiguration()
+                                .build())
+                    .endKafka()
+                .endSpec()
+                .build();
+
+        List<KafkaPool> pools = NodePoolUtils.createKafkaPools(Reconciliation.DUMMY_RECONCILIATION, kafkaAssembly, List.of(POOL_CONTROLLERS, POOL_MIXED, POOL_BROKERS), Map.of(), KafkaVersionTestUtils.DEFAULT_KRAFT_VERSION_CHANGE, SHARED_ENV_PROVIDER);
+        KafkaCluster kc = KafkaCluster.fromCrd(Reconciliation.DUMMY_RECONCILIATION, kafkaAssembly, pools, VERSIONS, KafkaVersionTestUtils.DEFAULT_KRAFT_VERSION_CHANGE, null, SHARED_ENV_PROVIDER, KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
+
+        Ingress bootstrapIngress = kc.generateExternalBootstrapIngresses().get(0);
+        assertThat(bootstrapIngress.getSpec().getIngressClassName(), is("haproxy"));
+        assertThat(bootstrapIngress.getMetadata().getAnnotations().get("ingress.kubernetes.io/ssl-passthrough"), is("true"));
+        assertThat(bootstrapIngress.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/ssl-passthrough"), is(nullValue()));
+        assertThat(bootstrapIngress.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/backend-protocol"), is(nullValue()));
+        assertThat(bootstrapIngress.getMetadata().getAnnotations().get("bootstrap-annotation"), is("bootstrap-value"));
+
+        List<Ingress> ingresses = kc.generateExternalIngresses();
+        assertThat(ingresses, hasSize(5));
+        for (Ingress ingress : ingresses) {
+            assertThat(ingress.getSpec().getIngressClassName(), is("haproxy"));
+            assertThat(ingress.getMetadata().getAnnotations().get("ingress.kubernetes.io/ssl-passthrough"), is("true"));
+            assertThat(ingress.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/ssl-passthrough"), is(nullValue()));
+            assertThat(ingress.getMetadata().getAnnotations().get("nginx.ingress.kubernetes.io/backend-protocol"), is(nullValue()));
+            assertThat(ingress.getMetadata().getAnnotations().get("broker-annotation"), startsWith("broker-value-"));
         }
     }
 
