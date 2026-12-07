@@ -158,7 +158,7 @@ public class KafkaRebalanceAssemblyOperator
 
     private static final ReconciliationLogger LOGGER = ReconciliationLogger.create(KafkaRebalanceAssemblyOperator.class.getName());
     private static final JsonMapper JSON_MAPPER = new JsonMapper();
-    private static final Set<String> FORBIDDEN_CONFIG_KEYS = Set.of(KafkaRebalanceSpec.FORBIDDEN_KEYS.split(",\\s*"));
+    private static final Set<String> FORBIDDEN_PREFIXES = Set.of(KafkaRebalanceSpec.FORBIDDEN_PREFIXES.split(",\\s*"));
 
     /* test */ static final String BROKER_LOAD_KEY = "brokerLoad.json";
     private final CrdOperator<KubernetesClient, KafkaRebalance, KafkaRebalanceList> kafkaRebalanceOperator;
@@ -261,26 +261,34 @@ public class KafkaRebalanceAssemblyOperator
      * {@code brokers}/{@code moveReplicasOffVolumes} fields. The new field takes priority.
      */
     @SuppressWarnings("deprecation")
-    private List<RebalanceNode> resolveNodes(Reconciliation reconciliation, KafkaRebalanceSpec spec) {
+    private List<RebalanceNode> resolveNodes(Reconciliation reconciliation, KafkaRebalanceSpec spec, List<Condition> warnings) {
         if (spec.getNodes() != null && !spec.getNodes().isEmpty()) {
             if (spec.getBrokers() != null && !spec.getBrokers().isEmpty()) {
-                LOGGER.warnCr(reconciliation, "Both `brokers` and `nodes` are set. Using `nodes` and ignoring the deprecated `brokers` field.");
+                String message = "Both `brokers` and `nodes` are set. Using `nodes` and ignoring the deprecated `brokers` field.";
+                LOGGER.warnCr(reconciliation, message);
+                warnings.add(StatusUtils.buildWarningCondition("DeprecatedFieldConflict", message));
             }
             if (spec.getMoveReplicasOffVolumes() != null && !spec.getMoveReplicasOffVolumes().isEmpty()) {
-                LOGGER.warnCr(reconciliation, "Both `moveReplicasOffVolumes` and `nodes` are set. Using `nodes` and ignoring the deprecated `moveReplicasOffVolumes` field.");
+                String message = "Both `moveReplicasOffVolumes` and `nodes` are set. Using `nodes` and ignoring the deprecated `moveReplicasOffVolumes` field.";
+                LOGGER.warnCr(reconciliation, message);
+                warnings.add(StatusUtils.buildWarningCondition("DeprecatedFieldConflict", message));
             }
             return spec.getNodes();
         }
 
         if (spec.getBrokers() != null && !spec.getBrokers().isEmpty()) {
-            LOGGER.warnCr(reconciliation, "The `brokers` field is deprecated and will be removed in API version v2. Use `spec.nodes` instead.");
+            String message = "The `brokers` field is deprecated and will be removed in API version v2. Use `spec.nodes` instead.";
+            LOGGER.warnCr(reconciliation, message);
+            warnings.add(StatusUtils.buildWarningCondition("DeprecatedField", message));
             return spec.getBrokers().stream()
                     .map(id -> new RebalanceNodeBuilder().withBrokerId(id).build())
                     .collect(Collectors.toList());
         }
 
         if (spec.getMoveReplicasOffVolumes() != null && !spec.getMoveReplicasOffVolumes().isEmpty()) {
-            LOGGER.warnCr(reconciliation, "The `moveReplicasOffVolumes` field is deprecated and will be removed in API version v2. Use `spec.nodes` instead.");
+            String message = "The `moveReplicasOffVolumes` field is deprecated and will be removed in API version v2. Use `spec.nodes` instead.";
+            LOGGER.warnCr(reconciliation, message);
+            warnings.add(StatusUtils.buildWarningCondition("DeprecatedField", message));
             return spec.getMoveReplicasOffVolumes();
         }
 
@@ -292,36 +300,36 @@ public class KafkaRebalanceAssemblyOperator
      * The new field takes priority for each key.
      */
     @SuppressWarnings("deprecation")
-    private Map<String, String> resolveConfig(Reconciliation reconciliation, KafkaRebalanceSpec spec) {
+    private Map<String, String> resolveConfig(Reconciliation reconciliation, KafkaRebalanceSpec spec, List<Condition> warnings) {
         Map<String, String> config = new HashMap<>(Objects.requireNonNullElse(spec.getConfig(), Map.of()));
 
         resolveConfigKey(reconciliation, config, "goals",
                 spec.getGoals() != null && !spec.getGoals().isEmpty() ? String.join(",", spec.getGoals()) : null,
-                "goals");
+                "goals", warnings);
         resolveConfigKey(reconciliation, config, "skip_hard_goal_check",
                 spec.getSkipHardGoalCheck() != null ? String.valueOf(spec.getSkipHardGoalCheck()) : null,
-                "skipHardGoalCheck");
+                "skipHardGoalCheck", warnings);
         resolveConfigKey(reconciliation, config, "rebalance_disk",
                 spec.getRebalanceDisk() != null ? String.valueOf(spec.getRebalanceDisk()) : null,
-                "rebalanceDisk");
+                "rebalanceDisk", warnings);
         resolveConfigKey(reconciliation, config, "excluded_topics",
                 spec.getExcludedTopics(),
-                "excludedTopics");
+                "excludedTopics", warnings);
         resolveConfigKey(reconciliation, config, "concurrent_partition_movements_per_broker",
                 spec.getConcurrentPartitionMovementsPerBroker() != null ? String.valueOf(spec.getConcurrentPartitionMovementsPerBroker()) : null,
-                "concurrentPartitionMovementsPerBroker");
+                "concurrentPartitionMovementsPerBroker", warnings);
         resolveConfigKey(reconciliation, config, "concurrent_intra_broker_partition_movements",
                 spec.getConcurrentIntraBrokerPartitionMovements() != null ? String.valueOf(spec.getConcurrentIntraBrokerPartitionMovements()) : null,
-                "concurrentIntraBrokerPartitionMovements");
+                "concurrentIntraBrokerPartitionMovements", warnings);
         resolveConfigKey(reconciliation, config, "concurrent_leader_movements",
                 spec.getConcurrentLeaderMovements() != null ? String.valueOf(spec.getConcurrentLeaderMovements()) : null,
-                "concurrentLeaderMovements");
+                "concurrentLeaderMovements", warnings);
         resolveConfigKey(reconciliation, config, "replication_throttle",
                 spec.getReplicationThrottle() != null ? String.valueOf(spec.getReplicationThrottle()) : null,
-                "replicationThrottle");
+                "replicationThrottle", warnings);
         resolveConfigKey(reconciliation, config, "replica_movement_strategies",
                 spec.getReplicaMovementStrategies() != null && !spec.getReplicaMovementStrategies().isEmpty() ? String.join(",", spec.getReplicaMovementStrategies()) : null,
-                "replicaMovementStrategies");
+                "replicaMovementStrategies", warnings);
 
         return config;
     }
@@ -330,14 +338,16 @@ public class KafkaRebalanceAssemblyOperator
      * Sets a KafkaRebalance config key from a deprecated field value if the key is not already present in config.
      */
     private void resolveConfigKey(Reconciliation reconciliation, Map<String, String> config,
-                                  String configKey, String deprecatedValue, String deprecatedFieldName) {
+                                  String configKey, String deprecatedValue, String deprecatedFieldName, List<Condition> warnings) {
         if (deprecatedValue != null) {
             if (config.containsKey(configKey)) {
-                LOGGER.warnCr(reconciliation, "Both `{}` and `spec.config[{}]` are set. Using the value from `spec.config` and ignoring the deprecated field.",
-                        deprecatedFieldName, configKey);
+                String message = "Both `" + deprecatedFieldName + "` and `spec.config[" + configKey + "]` are set. Using the value from `spec.config` and ignoring the deprecated field.";
+                LOGGER.warnCr(reconciliation, message);
+                warnings.add(StatusUtils.buildWarningCondition("DeprecatedFieldConflict", message));
             } else {
-                LOGGER.warnCr(reconciliation, "The `{}` field is deprecated and will be removed in API version v2. Use `spec.config` with key `{}` instead.",
-                        deprecatedFieldName, configKey);
+                String message = "The `" + deprecatedFieldName + "` field is deprecated and will be removed in API version v2. Use `spec.config` with key `" + configKey + "` instead.";
+                LOGGER.warnCr(reconciliation, message);
+                warnings.add(StatusUtils.buildWarningCondition("DeprecatedField", message));
                 config.put(configKey, deprecatedValue);
             }
         }
@@ -353,7 +363,7 @@ public class KafkaRebalanceAssemblyOperator
             return Map.of();
         }
         Map<String, String> filtered = new HashMap<>(config);
-        for (String forbiddenKey : FORBIDDEN_CONFIG_KEYS) {
+        for (String forbiddenKey : FORBIDDEN_PREFIXES) {
             if (filtered.remove(forbiddenKey) != null) {
                 LOGGER.warnCr(reconciliation, "The config key `{}` is forbidden because it is managed by the operator. "
                     + "The key has been ignored.", forbiddenKey);
@@ -412,7 +422,7 @@ public class KafkaRebalanceAssemblyOperator
     }
 
     /* test */ RebalanceOptions.RebalanceOptionsBuilder convertRebalanceSpecToRebalanceOptions(
-            Reconciliation reconciliation, KafkaRebalanceSpec kafkaRebalanceSpec) {
+            Reconciliation reconciliation, KafkaRebalanceSpec kafkaRebalanceSpec, List<Condition> warnings) {
 
         // backward compatibility, no mode specified means "full"
         KafkaRebalanceMode mode = Optional.ofNullable(kafkaRebalanceSpec)
@@ -420,7 +430,7 @@ public class KafkaRebalanceAssemblyOperator
                 .orElse(KafkaRebalanceMode.FULL);
 
         List<RebalanceNode> nodes = Optional.ofNullable(kafkaRebalanceSpec)
-                .map(spec -> resolveNodes(reconciliation, spec))
+                .map(spec -> resolveNodes(reconciliation, spec, warnings))
                 .orElse(null);
 
         // Preserve backward compatibility: the deprecated `brokers` field was always
@@ -432,7 +442,7 @@ public class KafkaRebalanceAssemblyOperator
         }
 
         Map<String, String> config = Optional.ofNullable(kafkaRebalanceSpec)
-                .map(spec -> filterForbiddenConfigKeys(reconciliation, resolveConfig(reconciliation, spec)))
+                .map(spec -> filterForbiddenConfigKeys(reconciliation, resolveConfig(reconciliation, spec, warnings)))
                 .orElse(Map.of());
 
         validateNodesForMode(mode, nodes);
@@ -523,9 +533,14 @@ public class KafkaRebalanceAssemblyOperator
         Promise<KafkaRebalanceStatus> reconcilePromise = Promise.promise();
 
         try {
-            RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder = convertRebalanceSpecToRebalanceOptions(reconciliation, kafkaRebalance.getSpec());
+            List<Condition> warnings = new ArrayList<>();
+            RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder = convertRebalanceSpecToRebalanceOptions(reconciliation, kafkaRebalance.getSpec(), warnings);
 
             computeNextStatus(reconciliation, host, apiClient, kafkaRebalance, currentState, rebalanceOptionsBuilder)
+                    .map(statusAndMap -> {
+                        warnings.forEach(w -> statusAndMap.getStatus().addCondition(w));
+                        return statusAndMap;
+                    })
                     .compose(statusAndMap -> updateProgressFields(reconciliation, host, cruiseControlPort, apiClient, kafkaRebalance, configMapOperator, statusAndMap))
                     .compose(desiredStatusAndMap -> {
                         KafkaRebalanceAnnotation rebalanceAnnotation = rebalanceAnnotation(kafkaRebalance);
@@ -1250,6 +1265,7 @@ public class KafkaRebalanceAssemblyOperator
     /**
      * Reconcile loop for the KafkaRebalance
      */
+    @SuppressWarnings({"checkstyle:NPathComplexity"})
     /* test */ Future<KafkaRebalanceStatus> reconcileKafkaRebalance(Reconciliation reconciliation, KafkaRebalance kafkaRebalance) {
         if (kafkaRebalance == null) {
             LOGGER.infoCr(reconciliation, "KafkaRebalance resource deleted");

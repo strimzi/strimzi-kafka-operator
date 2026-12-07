@@ -18,6 +18,7 @@ import io.vertx.junit5.VertxExtension;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.util.ArrayList;
 import java.util.Map;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -48,7 +49,7 @@ public class KafkaRebalanceConfigResolutionTest {
                 .withExcludedTopics("my-topic")
                 .build();
 
-        RebalanceOptions options = createOperator(vertx).convertRebalanceSpecToRebalanceOptions(reconciliation(), spec).build();
+        RebalanceOptions options = createOperator(vertx).convertRebalanceSpecToRebalanceOptions(reconciliation(), spec, new ArrayList<>()).build();
 
         assertThat(options.getConfig().get(CruiseControlParameters.SKIP_HARD_GOAL_CHECK.toString()), is("true"));
         assertThat(options.getConfig().get(CruiseControlParameters.EXCLUDED_TOPICS.toString()), is("my-topic"));
@@ -63,7 +64,7 @@ public class KafkaRebalanceConfigResolutionTest {
                 .withSkipHardGoalCheck(true)
                 .build();
 
-        RebalanceOptions options = createOperator(vertx).convertRebalanceSpecToRebalanceOptions(reconciliation(), spec).build();
+        RebalanceOptions options = createOperator(vertx).convertRebalanceSpecToRebalanceOptions(reconciliation(), spec, new ArrayList<>()).build();
 
         assertThat(options.getConfig().get(CruiseControlParameters.SKIP_HARD_GOAL_CHECK.toString()), is("false"));
     }
@@ -77,7 +78,7 @@ public class KafkaRebalanceConfigResolutionTest {
                 ))
                 .build();
 
-        RebalanceOptions options = createOperator(vertx).convertRebalanceSpecToRebalanceOptions(reconciliation(), spec).build();
+        RebalanceOptions options = createOperator(vertx).convertRebalanceSpecToRebalanceOptions(reconciliation(), spec, new ArrayList<>()).build();
 
         assertThat(options.getConfig().containsKey(CruiseControlParameters.DRY_RUN.toString()), is(false));
         assertThat(options.getConfig().get(CruiseControlParameters.EXCLUDED_TOPICS.toString()), is("my-topic"));
@@ -91,7 +92,7 @@ public class KafkaRebalanceConfigResolutionTest {
                 .withBrokers(3, 4)
                 .build();
 
-        RebalanceOptions options = createOperator(vertx).convertRebalanceSpecToRebalanceOptions(reconciliation(), spec).build();
+        RebalanceOptions options = createOperator(vertx).convertRebalanceSpecToRebalanceOptions(reconciliation(), spec, new ArrayList<>()).build();
 
         assertThat(options.getNodes(), hasSize(2));
         assertThat(options.getNodes().get(0).getBrokerId(), is(3));
