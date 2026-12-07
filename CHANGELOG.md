@@ -25,9 +25,14 @@
 * Add new metric `strimzi_reconciliations_in_progress_start_time_seconds` to the Cluster, Topic, and User Operators with the start time of currently running reconciliations to help detect stuck reconciliations
 * Update Strimzi metrics-reporter to 0.5.0
 * Update HTTP bridge to 1.3.0
+* Consolidate the `KafkaRebalance` API for extensibility with new `spec.config` and `spec.nodes` fields
 
 ### Major changes, deprecations, and removals
 
+* The `KafkaRebalance` custom resource API has been consolidated for extensibility.
+  The new `spec.config` map replaces individual primitive fields (e.g. `goals`, `skipHardGoalCheck`, `replicationThrottle`) for passing Cruise Control REST API parameters.
+  The new `spec.nodes` field replaces the deprecated `brokers` and `moveReplicasOffVolumes` fields.
+  All deprecated fields continue to work during the transition period and will be removed in API version v2.
 * Delegation token options (`delegation.token.` prefix) are now forbidden in the Kafka broker configuration, because Strimzi does not support delegation tokens and these options did never work properly.
 * **`spec.kafkaExporter` is deprecated.** Use `spec.extraMetrics` instead.
   Migrate by moving your `kafkaExporter` fields to `extraMetrics` using the field mapping described in the documentation.
