@@ -6,7 +6,7 @@
 # if this checksum has changed as part of any non-release specific changes, please apply your changes to the
 #   development version of the helm charts in ./packaging/helm-charts
 ### IMPORTANT ###
-HELM_CHART_CHECKSUM="9dabea11736b13b56eb43df7309207506f553058  -"
+HELM_CHART_CHECKSUM="a35bd5a134297dee5f5bad3e09172a56faf64577  -"
 
 ### IMPORTANT ###
 # if the below line has changed, this means the ./install directory has changed
@@ -14,7 +14,7 @@ HELM_CHART_CHECKSUM="9dabea11736b13b56eb43df7309207506f553058  -"
 # if this checksum has changed as part of any non-release specific changes, please apply your changes to the
 #   development version of the helm charts in ./packaging/install
 ### IMPORTANT ###
-INSTALL_CHECKSUM="d2ed90781c929f291670f6ba7fb48a07b767082d  -"
+INSTALL_CHECKSUM="c6780577a2062effcd7254dfacd557d7e4f3a282  -"
 
 ### IMPORTANT ###
 # if the below line has changed, this means the ./examples directory has changed
@@ -22,4 +22,4 @@ INSTALL_CHECKSUM="d2ed90781c929f291670f6ba7fb48a07b767082d  -"
 # if this checksum has changed as part of any non-release specific changes, please apply your changes to the
 #   development version of the helm charts in ./packaging/examples
 ### IMPORTANT ###
-EXAMPLES_CHECKSUM="fc293cd5b50ac3248c26471eff2ab6c39f0c0d3b  -"
+EXAMPLES_CHECKSUM="1b02f3b4b678c186ef91738150dfb2d0e7334a09  -"

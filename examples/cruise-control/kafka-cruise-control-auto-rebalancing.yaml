@@ -40,8 +40,8 @@ metadata:
   name: my-cluster
 spec:
   kafka:
-    version: 4.3.2
-    metadataVersion: 4.3-IV0
+    version: 4.4.0
+    metadataVersion: 4.4-IV2
     listeners:
       - name: plain
         port: 9092
@@ -68,6 +68,9 @@ spec:
       - mode: remove-brokers
         template:
           name: my-remove-brokers-rebalancing-template
+      - mode: imbalance
+        template:
+          name: my-imbalance-rebalancing-template
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaRebalance
@@ -86,3 +89,17 @@ metadata:
     strimzi.io/rebalance-template: "true"
 # no goals specified, using the default goals from the Cruise Control configuration
 spec: {}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaRebalance
+metadata:
+  name: my-imbalance-rebalancing-template
+  annotations:
+    strimzi.io/rebalance-template: "true"
+# goals must be a superset of the anomaly detection goals configured in Cruise Control (anomaly.detection.goals)
+spec:
+  goals:
+    - RackAwareGoal
+    - MinTopicLeadersPerBrokerGoal
+    - ReplicaCapacityGoal
+    - DiskCapacityGoal
