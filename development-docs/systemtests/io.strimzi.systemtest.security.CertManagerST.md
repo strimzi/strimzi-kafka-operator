@@ -38,14 +38,14 @@
 | 1. | Deploy Kafka cluster with cert-manager cluster CA. | Kafka cluster reaches ready state. |
 | 2. | Replace the CA key by deleting the CA cert Secret and waiting for cert-manager to regenerate it. | CA cert Secret is recreated with new key. |
 | 3. | Trigger end-entity cert reissue by deleting -cm secrets. | cert-manager recreates -cm secrets signed by the new CA. |
-| 4. | Verify that no rolling restart happens before updating the user-provided CA cert Secret. | Broker pods remain stable. |
+| 4. | Verify that no rolling restart happens before updating the user-provided CA cert Secret. | Controller, broker and entity operator pods remain stable. |
 | 5. | Update the user-provided CA cert Secret with the new CA certificate. | Cluster Operator detects the new CA and initiates rolling restarts. |
 | 6. | Wait for 3 rolling restarts and verify generation annotations after each. | ca-key-generation incremented on pods after the first roll, ca-cert-generation incremented on both pods and secrets after the second roll, old CA cert removed in the third roll. |
 | 7. | Verify cluster is functional after key replacement. | Messages are successfully produced and consumed. |
 | 8. | Replace the CA key by deleting the CA cert Secret and waiting for cert-manager to regenerate it. | CA cert Secret is recreated with new key. |
 | 9. | Update the user-provided CA cert Secret with the new CA certificate. | Cluster Operator detects the new CA and initiates rolling restarts. |
 | 10. | Wait for 2 rolling restarts and verify generation annotations after each. | ca-key-generation incremented on pods after the first roll, ca-cert-generation incremented on only pods but not on secrets after the second roll |
-| 11. | Verify that cluster is healthy and no further restarts happen after key replacement and not reissuing end-entity certificates | Broker pods remain stable. |
+| 11. | Verify that cluster is healthy and no further restarts happen after key replacement and not reissuing end-entity certificates | Controller, broker and entity operator pods remain stable. |
 | 12. | Trigger end-entity cert reissue by deleting -cm secrets. | cert-manager recreates -cm secrets signed by the new CA. |
 | 13. | Wait for the final rolling restart and verify generation annotations on Secrets. | ca-cert-generation incremented on secrets after the final roll. |
 | 14. | Verify cluster is functional after reissuing end-entity certificates. | Messages are successfully produced and consumed. |
@@ -63,14 +63,15 @@
 
 | Step | Action | Result |
 | - | - | - |
-| 1. | Create the CA cert Secret in the test namespace. | Secret is present in the test namespace. |
-| 2. | Deploy Kafka with clusterCa.type=cert-manager and generateCertificateAuthority=false. | Kafka cluster reaches ready state without errors. |
-| 3. | Verify that cluster CA cert Secret has correct annotations. | ca-cert-generation=0, ca-key-generation=0, and cert-hash annotations are set. |
-| 4. | Verify that the cert-manager broker and cluster operator Secrets (-cm suffix) exist and their certificates match the corresponding Strimzi Secrets and are signed by the cert-manager CA. | cert-manager Secrets exist, their certificates match the Strimzi Secrets, and the issuer DNs match the CA subject DN. |
-| 5. | Edit the Kafka CR to change validityDays on clusterCa, causing cert-manager to re-issue broker certificates. | Kafka CR is accepted by the API server. |
-| 6. | Wait for all broker pods to roll and become ready. | All broker pods have a new UID after the rolling update. |
-| 7. | Verify that broker certificate is updated. | Broker certificate does not match the certificate captured before renewal |
-| 8. | Produce and consume messages over TLS using a KafkaUser after renewal. | Messages are successfully produced and consumed. |
+| 1. | Create the CA Secret and ClusterIssuer in the cert-manager namespace. | CA Secret and ClusterIssuer are present in the cert-manager namespace. |
+| 2. | Create the CA cert Secret in the test namespace. | Secret is present in the test namespace. |
+| 3. | Deploy Kafka with clusterCa.type=cert-manager and generateCertificateAuthority=false. | Kafka cluster reaches ready state without errors. |
+| 4. | Verify that cluster CA cert Secret has correct annotations. | ca-cert-generation=0, ca-key-generation=0, and cert-hash annotations are set. |
+| 5. | Verify that the cert-manager broker and cluster operator Secrets (-cm suffix) exist and their certificates match the corresponding Strimzi Secrets and are signed by the cert-manager CA. | cert-manager Secrets exist, their certificates match the Strimzi Secrets, and the issuer DNs match the CA subject DN. |
+| 6. | Edit the Kafka CR to change validityDays on clusterCa, causing cert-manager to re-issue broker certificates. | Kafka CR is accepted by the API server. |
+| 7. | Wait for all controller, broker and entity operator pods to roll and become ready. | All pods have a new UID after the rolling update. |
+| 8. | Verify that broker certificate is updated. | Broker certificate does not match the certificate captured before renewal |
+| 9. | Produce and consume messages over TLS using a KafkaUser after renewal. | Messages are successfully produced and consumed. |
 
 **Labels:**
 
@@ -87,12 +88,12 @@
 | - | - | - |
 | 1. | Deploy Kafka with cert-manager cluster CA. | Kafka cluster reaches ready state. |
 | 2. | Pause reconciliation, replace cluster CA secrets with custom CA, edit Kafka CR, resume. | Kafka CR and secrets are updated atomically. |
-| 3. | Wait for broker pods to roll twice (trust new CA, then re-issue certs). | All broker pods have new UIDs after both rolling updates. |
+| 3. | Wait for controller, broker and entity operator pods to roll twice (trust new CA, then re-issue certs). | All pods have new UIDs after both rolling updates. |
 | 4. | Verify broker certificates are signed by the custom CA. | Broker certificate issuer DN matches custom CA subject DN. |
 | 5. | Produce and consume messages over TLS after switching to custom CA. | Messages are successfully produced and consumed. |
 | 6. | Wait for CO cert to be reissued with the custom CA. | CO cert secret generation matches cluster CA cert generation. |
 | 7. | Edit the Kafka CR to switch cluster CA back to cert-manager. | Kafka CR is updated. |
-| 8. | Wait for broker pods to roll twice (trust new CA, then re-issue certs). | All broker pods have new UIDs after both rolling updates. |
+| 8. | Wait for controller, broker and entity operator pods to roll twice (trust new CA, then re-issue certs). | All pods have new UIDs after both rolling updates. |
 | 9. | Verify broker certificates are signed by the cert-manager CA. | Broker certificate issuer DN matches cert-manager CA subject DN. |
 | 10. | Produce and consume messages over TLS after switching back to cert-manager. | Messages are successfully produced and consumed. |
 
@@ -110,12 +111,13 @@
 | Step | Action | Result |
 | - | - | - |
 | 1. | Deploy Kafka with default Strimzi-managed CA. | Kafka cluster reaches ready state. |
-| 2. | Create the cert-manager CA cert Secret and edit the Kafka CR to switch cluster CA to cert-manager. | Kafka CR is updated. |
-| 3. | Wait for broker pods to roll twice (trust new CA, then re-issue certs). | All broker pods have new UIDs after both rolling updates. |
-| 4. | Wait for CO cert to be reissued with the new cert-manager CA. | CO cert secret generation matches cluster CA cert generation. |
-| 5. | Verify broker certificates are signed by the cert-manager CA. | Broker certificate issuer DN matches cert-manager CA subject DN. |
-| 6. | Verify CA key Secret is removed. | CA key Secret is not present. |
-| 7. | Produce and consume messages over TLS after switching to cert-manager. | Messages are successfully produced and consumed. |
+| 2. | Create the CA Secret and ClusterIssuer in the cert-manager namespace. | CA Secret and ClusterIssuer are present in the cert-manager namespace. |
+| 3. | Create the cert-manager CA cert Secret and edit the Kafka CR to switch cluster CA to cert-manager. | Kafka CR is updated. |
+| 4. | Wait for controller, broker and entity operator pods to roll twice (trust new CA, then re-issue certs). | All pods have new UIDs after both rolling updates. |
+| 5. | Wait for CO cert to be reissued with the new cert-manager CA. | CO cert secret generation matches cluster CA cert generation. |
+| 6. | Verify broker certificates are signed by the cert-manager CA. | Broker certificate issuer DN matches cert-manager CA subject DN. |
+| 7. | Verify CA key Secret is removed. | CA key Secret is not present. |
+| 8. | Produce and consume messages over TLS after switching to cert-manager. | Messages are successfully produced and consumed. |
 
 **Labels:**
 
