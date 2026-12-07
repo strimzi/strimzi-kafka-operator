@@ -755,19 +755,21 @@ public class KafkaAutoRebalancingReconciler {
     private static Set<Integer> brokerIds(KafkaRebalance kafkaRebalance) {
         if (kafkaRebalance.getSpec().getNodes() == null) {
             return Set.of();
+        } else {
+            return kafkaRebalance.getSpec().getNodes().stream()
+                    .map(RebalanceNode::getBrokerId)
+                    .collect(Collectors.toSet());
         }
-        return kafkaRebalance.getSpec().getNodes().stream()
-                .map(RebalanceNode::getBrokerId)
-                .collect(Collectors.toSet());
     }
 
     private static List<RebalanceNode> brokerIdsToNodes(List<Integer> brokerIds) {
         if (brokerIds == null) {
             return null;
+        } else {
+            return brokerIds.stream()
+                    .map(id -> new RebalanceNodeBuilder().withBrokerId(id).build())
+                    .collect(Collectors.toList());
         }
-        return brokerIds.stream()
-                .map(id -> new RebalanceNodeBuilder().withBrokerId(id).build())
-                .collect(Collectors.toList());
     }
 
     /**

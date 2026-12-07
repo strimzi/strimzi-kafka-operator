@@ -199,7 +199,7 @@ public class KafkaRebalanceStateMachineTest {
 
         Reconciliation recon = new Reconciliation("test-trigger", KafkaRebalance.RESOURCE_KIND, CLUSTER_NAMESPACE, RESOURCE_NAME);
 
-        RebalanceOptions.RebalanceOptionsBuilder rbOptions = kcrao.convertRebalanceSpecToRebalanceOptions(recon, kcRebalance.getSpec());
+        RebalanceOptions.RebalanceOptionsBuilder rbOptions = kcrao.convertRebalanceSpecToRebalanceOptions(recon, kcRebalance.getSpec(), new ArrayList<>());
 
         CrdOperator<KubernetesClient,
                                 KafkaRebalance,

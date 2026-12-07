@@ -35,7 +35,7 @@ public class KafkaRebalanceSpec extends Spec {
      * Config keys that are managed by the operator and must not be set in {@code spec.config}.
      * If set, the operator will filter it at reconciliation time and log a warning.
      */
-    public static final String FORBIDDEN_KEYS = "dryrun, json, verbose, super_verbose, brokerid, brokerid_and_logdirs";
+    public static final String FORBIDDEN_PREFIXES = "dryrun, json, verbose, super_verbose, brokerid, brokerid_and_logdirs";
 
     // rebalancing modes
     private KafkaRebalanceMode mode = KafkaRebalanceMode.FULL;
@@ -44,7 +44,6 @@ public class KafkaRebalanceSpec extends Spec {
 
     private Map<String, String> config;
 
-    // Deprecated fields
     private List<Integer> brokers;
     private List<String> goals;
     private Boolean skipHardGoalCheck;
@@ -62,7 +61,7 @@ public class KafkaRebalanceSpec extends Spec {
     private List<RebalanceNode> moveReplicasOffVolumes;
 
     @Description("Mode to run the rebalancing. " +
-            "The supported modes are `full`, `add-brokers`, `remove-brokers`.\n" +
+            "The supported modes are `full`, `add-brokers`, `remove-brokers`, `remove-disks`.\n" +
             "If not specified, the `full` mode is used by default. \n\n" +
             "* `full` mode runs the rebalancing across all the brokers in the cluster.\n" +
             "* `add-brokers` mode can be used after scaling up the cluster to move some replicas to the newly added brokers.\n" +
@@ -93,7 +92,7 @@ public class KafkaRebalanceSpec extends Spec {
     @Description("Cruise Control REST API configuration parameters for tuning the rebalance operation. " +
             "Keys use upstream Cruise Control parameter names (for example, `concurrent_partition_movements_per_broker`, `excluded_topics`, `goals`). " +
             "Values are strings that will be passed directly to the Cruise Control REST API. " +
-            "Parameters managed by the operator (" + FORBIDDEN_KEYS + ") are forbidden and will be ignored and a warning will be logged by the operator. " +
+            "Parameters managed by the operator (" + FORBIDDEN_PREFIXES + ") are forbidden and will be ignored and a warning will be logged by the operator. " +
             "See the [Cruise Control REST API documentation](https://github.com/cruise-control-for-kafka/cruise-control/wiki/Configurations) for available parameters.")
     public Map<String, String> getConfig() {
         return config;
