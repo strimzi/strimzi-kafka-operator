@@ -154,7 +154,7 @@ public class SetupCertManager {
      *
      * @param clusterName Cluster name to use as prefix for resources
      */
-    public static void createIssuerAndCaSecret(String clusterName) {
+    public static void createCaSecretAndIssuer(String clusterName) {
         String caCertificateName = CertManagerUtils.getCaCertificate(clusterName);
         String caSecretName = CertManagerUtils.getCaSecretName(clusterName);
         String caClusterIssuerName = CertManagerUtils.getCaClusterIssuer(clusterName);
