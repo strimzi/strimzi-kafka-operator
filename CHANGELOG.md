@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 1.5.0
+
+* _Nothing here yet, but we will surely develop something new pretty soon_ 😉
+
+### Major changes, deprecations, and removals
+
+* n/a
+
 ## 1.4.0
 
 * Add support for Kafka 4.3.2 and 4.4.0
