@@ -1836,9 +1836,6 @@ Used in: xref:type-KafkaSpec-{context}[`KafkaSpec`]
 [id='type-KafkaExporterTemplate-{context}']
 = `KafkaExporterTemplate` schema reference
 
-*The type `KafkaExporterTemplate` has been deprecated.*
-Please use xref:type-ExtraMetricsTemplate-{context}[`ExtraMetricsTemplate`] instead.
-
 Used in: xref:type-KafkaExporterSpec-{context}[`KafkaExporterSpec`]
 
 
