@@ -21,7 +21,8 @@
   The new `STRIMZI_DEFAULT_EXTRA_METRICS_IMAGE` environment variable in the Cluster Operator controls the default Extra Metrics container image.
 * Strimzi Access Operator updated to 0.4.0 - included in Strimzi installation files, examples, and documentation
 * Use Java 25 as the runtime for all containers (leaving the language level at Java 21) for supporting Post-Quantum Hybrid Key Exchange
-* Add support for running an automatic rebalancing when a goal violation is detected by Cruise Control
+* (Early Access) Add support for running an automatic rebalancing when a goal violation is detected by Cruise Control
+  While the automatic rebalancing on goal violation feature is in Early Access it is not recommended for use in production.
 * Add new metric `strimzi_reconciliations_in_progress_start_time_seconds` to the Cluster, Topic, and User Operators with the start time of currently running reconciliations to help detect stuck reconciliations
 * Update Strimzi metrics-reporter to 0.5.0
 * Update HTTP bridge to 1.3.0
