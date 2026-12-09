@@ -39,6 +39,14 @@ public class UserOperatorPerformanceUtils {
 
     private static final Logger LOGGER = LogManager.getLogger(UserOperatorPerformanceUtils.class);
 
+    /**
+     * Timeout for a single KafkaUser to become Ready. All users of a step are created at once and each wait
+     * covers the time the User Operator needs to process the whole step, so the default KafkaUser readiness
+     * timeout is too short for the larger steps. TLS users need an RSA key each (4096 bits by default),
+     * which makes this mostly bound by the User Operator CPU limit (slower on arm64).
+     */
+    private static final long USER_READINESS_TIMEOUT_MS = Duration.ofMinutes(20).toMillis();
+
     // ensuring that object can not be created outside of class
     private UserOperatorPerformanceUtils() {}
 
@@ -70,7 +78,7 @@ public class UserOperatorPerformanceUtils {
 
         // Wait for each specific user in the list to be updated and ready
         listOfUsers.forEach(kafkaUser ->
-            KafkaUserUtils.waitForKafkaUserReady(testStorage.getNamespaceName(), kafkaUser.getMetadata().getName())
+            KafkaUserUtils.waitForKafkaUserReady(testStorage.getNamespaceName(), kafkaUser.getMetadata().getName(), USER_READINESS_TIMEOUT_MS)
         );
     }
 
@@ -123,7 +131,7 @@ public class UserOperatorPerformanceUtils {
 
         // Wait for each specific user in the list to be ready
         listOfUsers.forEach(kafkaUser ->
-            KafkaUserUtils.waitForKafkaUserReady(testStorage.getNamespaceName(), kafkaUser.getMetadata().getName())
+            KafkaUserUtils.waitForKafkaUserReady(testStorage.getNamespaceName(), kafkaUser.getMetadata().getName(), USER_READINESS_TIMEOUT_MS)
         );
     }
 
@@ -412,7 +420,7 @@ public class UserOperatorPerformanceUtils {
                 ku.getSpec().setAuthorization(updatedAcl);
                 ku.getSpec().setQuotas(kafkaUserQuotas);
             });
-            KafkaUserUtils.waitForKafkaUserReady(testStorage.getNamespaceName(), userToModify.getMetadata().getName());
+            KafkaUserUtils.waitForKafkaUserReady(testStorage.getNamespaceName(), userToModify.getMetadata().getName(), USER_READINESS_TIMEOUT_MS);
 
             final long latencyMs = Duration.ofNanos(System.nanoTime() - startTime).toMillis();
             latencies.put(i, latencyMs);

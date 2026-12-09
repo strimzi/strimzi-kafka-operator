@@ -119,8 +119,20 @@ public class KafkaUserUtils {
      * @param state desired state
      */
     public static void waitForKafkaUserStatus(String namespaceName, String userName, Enum<?> state) {
+        waitForKafkaUserStatus(namespaceName, userName, state, ResourceOperation.getTimeoutForResourceReadiness(KafkaUser.RESOURCE_KIND));
+    }
+
+    /**
+     * Waits for the KafkaUser to reach the desired state within the given timeout.
+     *
+     * @param namespaceName name of the Namespace
+     * @param userName name of the KafkaUser
+     * @param state desired state
+     * @param timeoutMs timeout in milliseconds
+     */
+    public static void waitForKafkaUserStatus(String namespaceName, String userName, Enum<?> state, long timeoutMs) {
         KafkaUser kafkaUser = kafkaUserClient().inNamespace(namespaceName).withName(userName).get();
-        KubeResourceManager.get().waitResourceCondition(kafkaUser, ResourceConditions.resourceHasDesiredState(state), ResourceOperation.getTimeoutForResourceReadiness(kafkaUser.getKind()));
+        KubeResourceManager.get().waitResourceCondition(kafkaUser, ResourceConditions.resourceHasDesiredState(state), timeoutMs);
     }
 
     public static void waitForKafkaUserNotReady(String namespaceName, String userName) {
@@ -129,6 +141,10 @@ public class KafkaUserUtils {
 
     public static void waitForKafkaUserReady(String namespaceName, String userName) {
         waitForKafkaUserStatus(namespaceName, userName, Ready);
+    }
+
+    public static void waitForKafkaUserReady(String namespaceName, String userName, long timeoutMs) {
+        waitForKafkaUserStatus(namespaceName, userName, Ready, timeoutMs);
     }
 
     public static String removeKafkaUserPart(File kafkaUserFile, String partName) {
