@@ -2,7 +2,7 @@
 
 ## 1.5.0
 
-* _Nothing here yet, but we will surely develop something new pretty soon_ 😉
+* Update Sova to 0.2.0
 
 ### Major changes, deprecations, and removals
 
