@@ -2,7 +2,7 @@
 
 ## 1.5.0
 
-* _Nothing here yet, but we will surely develop something new pretty soon_ 😉
+* Delete old cert-manager Certificate resources when switching away from the cert-manager CA type.
 
 ### Major changes, deprecations, and removals
 
