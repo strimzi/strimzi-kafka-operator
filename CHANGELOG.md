@@ -3,6 +3,7 @@
 ## 1.5.0
 
 * Update Sova to 0.2.0
+  Extra Metrics now collect metrics in parallel using a pool of Kafka Admin clients.
 
 ### Major changes, deprecations, and removals
 
