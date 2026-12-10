@@ -2,8 +2,7 @@
 
 ## 1.5.0
 
-* Update Sova to 0.2.0
-  Extra Metrics now collect metrics in parallel using a pool of Kafka Admin clients.
+* _Nothing here yet, but we will surely develop something new pretty soon_ 😉
 
 ### Major changes, deprecations, and removals
 
@@ -11,6 +10,8 @@
 
 ## 1.4.0
 
+* Update Sova to 0.2.0
+  Extra Metrics now collect metrics in parallel using a pool of Kafka Admin clients.
 * Add support for Kafka 4.3.2 and 4.4.0
 * Remove support for Kafka 4.2.x
 * Update Kafka Exporter to [1.12.0](https://github.com/danielqsj/kafka_exporter/releases/tag/v1.12.0)
