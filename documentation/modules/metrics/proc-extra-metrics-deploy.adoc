@@ -67,6 +67,10 @@ spec:
       timeoutSeconds: 5
     # Pod template (optional)
     template: # <12>
+      container:
+        env:
+          - name: STRIMZI_ADMIN_CLIENT_POOL_SIZE
+            value: "8"
       pod:
         metadata:
           labels:
@@ -102,7 +106,8 @@ Increase the memory for clusters with many consumer groups, topics, or partition
 <10> Readiness probe to check that the Extra Metrics HTTP server is up and serving metrics.
 Readiness does not reflect the availability of the Kafka cluster or the health of metrics collection.
 <11> Liveness probe to detect and restart Extra Metrics if its JVM becomes unresponsive.
-<12> Template customization. Here a pod is scheduled with additional security attributes.
+<12> Template customization. Here a pod is scheduled with additional attributes, and the container sets the `STRIMZI_ADMIN_CLIENT_POOL_SIZE` environment variable to tune metrics collection.
+For more information, see the optional step for tuning collection performance.
 <13> **ADVANCED OPTION:** Container image configuration, which is recommended only in special situations.
 
 . Apply the changes to the `Kafka` configuration.
@@ -136,6 +141,36 @@ Extra Metrics is based on the Sova project, so these metrics use the `sova_` pre
 +
 The _Extra Metrics health_ row of the `strimzi-extra-metrics.json` dashboard shows these metrics.
 The example `prometheus-extra-metrics-rules.yaml` file in the `examples/metrics/prometheus-install/prometheus-rules` directory defines the `ExtraMetricsStale` and `ExtraMetricsCollectionFailing` alerts.
+
+. (Optional) Tune collection performance for large clusters.
++
+Extra Metrics splits the Kafka Admin API calls of each collection cycle across a pool of Kafka Admin clients that run in parallel.
+The pool contains 4 clients by default.
+If metric `sova_collection_duration_seconds` gets close to the collection interval (`collectionIntervalMs`), increase the pool size by setting the `STRIMZI_ADMIN_CLIENT_POOL_SIZE` environment variable in the container template.
+The value must be between `1` and `32`.
+A value of `1` uses a single Admin client.
++
+.Example configuration for the Admin client pool size
+[source,yaml,subs="attributes+"]
+----
+apiVersion: {KafkaApiVersion}
+kind: Kafka
+metadata:
+  name: my-cluster
+spec:
+  # ...
+  extraMetrics:
+    prometheusEndpoint: {}
+    template:
+      container:
+        env:
+          - name: STRIMZI_ADMIN_CLIENT_POOL_SIZE
+            value: "8"
+# ...
+----
++
+Each additional Admin client opens one more connection to each broker and uses an additional network thread.
+If you increase the pool size, review the memory requests and limits of Extra Metrics.
 
 .Migrating from `kafkaExporter` to `extraMetrics`
 
