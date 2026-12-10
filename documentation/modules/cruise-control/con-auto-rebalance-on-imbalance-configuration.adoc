@@ -85,6 +85,13 @@ The template must include all anomaly detection goals to ensure that rebalance a
 When using a rebalance template, the operator validates that the template's goals are a superset of the anomaly detection goals configured via the `anomaly.detection.goals` parameter within the `spec.cruiseControl.config` field in your `Kafka` custom resource.
 This ensures the auto-rebalance can actually fix all detected violations.
 
+[IMPORTANT]
+====
+The anomaly detection goals must always be a subset of Cruise Control's default goals.
+Cruise Control performs startup validation checks that require anomaly detection goals to be a subset of the configured default goals.
+If you specify anomaly detection goals that are not part of the default goals, Strimzi automatically overwrites the anomaly detection goals to match the configured default goals to prevent Cruise Control startup failures.
+====
+
 By default, Cruise Control monitors these goals:
 
 * `RackAwareGoal`
