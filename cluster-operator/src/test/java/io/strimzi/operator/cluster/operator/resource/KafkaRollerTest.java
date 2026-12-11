@@ -25,6 +25,7 @@ import io.strimzi.operator.common.AdminClientProvider;
 import io.strimzi.operator.common.BackOff;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.auth.Identity;
+import io.strimzi.operator.common.model.Labels;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AlterConfigOp;
 import org.apache.kafka.clients.admin.AlterConfigsResult;
@@ -41,6 +42,7 @@ import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.Node;
 import org.apache.kafka.common.TopicPartitionInfo;
 import org.apache.kafka.common.config.ConfigResource;
+import org.apache.kafka.common.errors.SslAuthenticationException;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -78,8 +80,11 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -166,6 +171,43 @@ public class KafkaRollerTest {
         verify(admin).close(any(Duration.class));
     }
 
+    @Test
+    public void testNonRestartedNodeNeverReadyAbortsRolling() {
+        Set<NodeRef> nodes = createNodes(controller(0), controller(1), controller(2), broker(3));
+        MockPodOperator pods = new MockPodOperator().neverReady(1);
+        Admin admin = mockAdmin(2, List.of(0, 1, 2));
+
+        CompletionException e = assertThrows(CompletionException.class, () ->
+                createRoller(nodes, pods.operator(), admin)
+                        .rollingRestart(pod -> ReconcilerUtils.getPodIndexFromPodName(pod.getMetadata().getName()) == 1
+                                ? RestartReasons.empty()
+                                : RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                        .toCompletableFuture().join());
+
+        assertThat(e.getCause(), instanceOf(KafkaRoller.FatalProblem.class));
+        assertThat(e.getCause().getMessage(), is("Error while waiting for non-restarted pod c-controllers-1 to become ready"));
+        assertThat(pods.restarted(), is(List.of()));
+        // Only the controller admin client was created, and it is closed on failure
+        verify(admin).close(any(Duration.class));
+    }
+
+    @Test
+    public void testNonExistingPodIsSkipped() {
+        NodeRef node0 = broker(0);
+        NodeRef node1 = broker(1);
+        MockPodOperator pods = new MockPodOperator();
+        PodOperator podOps = pods.operator();
+        doReturn(null).when(podOps).get(anyString(), eq(node0.podName()));
+        Admin admin = mockAdmin(1, List.of());
+
+        createRoller(createNodes(node0, node1), podOps, admin)
+                .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                .toCompletableFuture().join();
+
+        assertThat(pods.restarted(), is(List.of(1)));
+    }
+
+
     private static Stream<Arguments> adminClientCreationFailures() {
         return Stream.of(
                 Arguments.of("controller nodes, controller admin client fails", createNodes(controller(0), controller(1), controller(2)), true),
@@ -178,7 +220,7 @@ public class KafkaRollerTest {
      * Admin client is mocked with failure for different node roles
      *
      * @param description               Description of the case, used as the name of the test
-     * @param nodes                     The createNodes in the cluster
+     * @param nodes                     The nodes in the cluster
      * @param controllerClientFails     Whether it is the controller or the broker Admin client that cannot be created
      */
     @ParameterizedTest(name = "{0}")
@@ -209,6 +251,41 @@ public class KafkaRollerTest {
         assertThat(pods.restarted(), is(List.of(0, 1, 2)));
         nodes.forEach(node ->
                 assertThat(reasons.get(node.podName()).getReasons(), is(Set.of(RestartReason.POD_UNRESPONSIVE))));
+    }
+
+    @Test
+    public void testGettingPodFailsWithKubernetesClientException() {
+        MockPodOperator pods = new MockPodOperator();
+        PodOperator podOps = pods.operator();
+        doThrow(new KubernetesClientException("API server error")).when(podOps).get(any(), any());
+        Admin admin = mockAdmin(0, List.of());
+
+        CompletionException e = assertThrows(CompletionException.class, () ->
+                createRoller(createNodes(broker(0)), podOps, admin)
+                        .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                        .toCompletableFuture().join());
+
+        assertThat(e.getCause(), instanceOf(KafkaRoller.UnforceableProblem.class));
+        assertThat(e.getCause().getMessage(), is("Error getting pod c-brokers-0"));
+        assertThat(pods.restarted(), is(List.of()));
+    }
+
+    @Test
+    public void testInitKafkaAgentClientFails() {
+        MockPodOperator pods = new MockPodOperator().neverReady(0);
+        Admin admin = mockAdmin(0, List.of());
+        KafkaAgentClientProvider agentClientProvider = mock(KafkaAgentClientProvider.class);
+        when(agentClientProvider.createKafkaAgentClient(any(), any())).thenThrow(new RuntimeException("Agent init error"));
+
+        CompletionException e = assertThrows(CompletionException.class, () ->
+                createRoller(createNodes(broker(0)), pods.operator(), ResourceUtils.adminClientProvider(admin), DESIRED_CONFIG,
+                        agentClientProvider, mock(KubernetesRestartEventPublisher.class))
+                        .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                        .toCompletableFuture().join());
+
+        assertThat(e.getCause(), instanceOf(KafkaRoller.FatalProblem.class));
+        assertThat(e.getCause().getMessage(), is("Failed to initialise KafkaAgentClient"));
+        assertThat(pods.restarted(), is(List.of()));
     }
 
     @Test
@@ -770,30 +847,185 @@ public class KafkaRollerTest {
     }
 
     @Test
-    public void testRestartTakesSnapshotOfRestartReasons() {
+    public void testDynamicUpdateFailsAndFallsBackToRestart() {
         MockPodOperator pods = new MockPodOperator();
-        Admin admin = mockAdmin(0, List.of());
+        Admin admin = mockAdmin(1, List.of(1, 2));
+        AlterConfigsResult alterResult = mock(AlterConfigsResult.class);
+        KafkaFutureImpl<Void> failedFuture = new KafkaFutureImpl<>();
+        failedFuture.completeExceptionally(new RuntimeException("Dynamic update rejected"));
+        when(alterResult.values()).thenReturn(Map.of(new ConfigResource(ConfigResource.Type.BROKER, "0"), failedFuture));
+        when(admin.incrementalAlterConfigs(any())).thenReturn(alterResult);
+        String desiredConfig = DESIRED_CONFIG + "\nsasl.login.refresh.buffer.seconds=100";
+
+        NodeRef node0 = broker(0);
+        Map<String, RestartReasons> reasons = new HashMap<>();
+        createRoller(Set.of(node0), pods.operator(), ResourceUtils.adminClientProvider(admin), desiredConfig)
+                .rollingRestart(pod -> {
+                    RestartReasons podReasons = RestartReasons.empty();
+                    reasons.put(pod.getMetadata().getName(), podReasons);
+                    return podReasons;
+                })
+                .toCompletableFuture().join();
+
+        assertThat(pods.restarted(), is(List.of(0)));
+        // TODO: We currently don't add a reason but we should add RestartReason.CONFIG_CHANGE_REQUIRES_RESTART
+        assertThat(reasons.get(node0.podName()).getReasons().isEmpty(), is(true));
+    }
+
+    @Test
+    public void testRestartTakesSnapshotOfRestartReasons() {
+        PodOperator podOps = new MockPodOperator().operator();
         KubernetesRestartEventPublisher eventPublisher = mock(KubernetesRestartEventPublisher.class);
 
         RestartReasons pod0Reasons = RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE);
-        when(pods.operator().restart(any(), any(), anyLong())).thenAnswer(invocation -> {
+        doAnswer(invocation -> {
             // Mutate restartContext.restartReasons immediately after restart was initiated
             pod0Reasons.add(RestartReason.POD_STUCK);
             return CompletableFuture.completedFuture(null);
-        });
+        }).when(podOps).restart(any(), any(Pod.class), anyLong());
 
-        NodeRef node0 = broker(0);
-        createRoller(createNodes(node0), pods.operator(), admin, eventPublisher)
+        createRoller(createNodes(broker(0)), podOps, mockAdmin(0, List.of()), eventPublisher)
                 .rollingRestart(pod -> pod0Reasons)
                 .toCompletableFuture().join();
 
-        Pod pod0 = new PodBuilder().withNewMetadata().withName(node0.podName()).withNamespace("ns").endMetadata().build();
+        // Ensure restartContext.restartReasons was indeed mutated
+        assertThat(pod0Reasons.getReasons(), is(Set.of(RestartReason.MANUAL_ROLLING_UPDATE, RestartReason.POD_STUCK)));
 
         // Verify that the event publisher received only the snapshot (MANUAL_ROLLING_UPDATE) and not POD_STUCK
         ArgumentCaptor<RestartReasons> captor = ArgumentCaptor.forClass(RestartReasons.class);
-        verify(eventPublisher, timeout(1000)).publishRestartEvents(any(), eq(pod0), captor.capture());
-        assertThat(captor.getValue().contains(RestartReason.MANUAL_ROLLING_UPDATE), is(true));
-        assertThat(captor.getValue().contains(RestartReason.POD_STUCK), is(false));
+        verify(eventPublisher, timeout(1000)).publishRestartEvents(any(), any(Pod.class), captor.capture());
+        assertThat(captor.getValue().getReasons(), is(Set.of(RestartReason.MANUAL_ROLLING_UPDATE)));
+    }
+
+    @Test
+    public void testPodRoleLabelOverridesBrokerNodeRef() {
+        // NodeRef defines 0 as broker, but pod labels override it to a controller
+        NodeRef node0 = broker(0);
+        MockPodOperator pods = new MockPodOperator().withLabels(0, Map.of(
+                Labels.STRIMZI_CONTROLLER_ROLE_LABEL, "true",
+                Labels.STRIMZI_BROKER_ROLE_LABEL, "false"));
+
+        Admin admin = mockAdmin(0, List.of(0));
+        AdminClientProvider adminClientProvider = mock(AdminClientProvider.class);
+        when(adminClientProvider.createControllerAdminClient(any(), any(), any())).thenReturn(admin);
+
+        createRoller(Set.of(node0), pods.operator(), adminClientProvider, DESIRED_CONFIG)
+                .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                .toCompletableFuture().join();
+
+        // Pod is rolled as controller using the controller admin client
+        assertThat(pods.restarted(), is(List.of(0)));
+        verify(adminClientProvider, times(1)).createControllerAdminClient(any(), any(), any());
+        verify(adminClientProvider, never()).createAdminClient(any(), any(), any());
+    }
+
+    @Test
+    public void testPodRoleLabelOverridesControllerNodeRef() {
+        // NodeRef defines 0 as controller, but pod labels override it to a broker
+        NodeRef node0 = controller(0);
+        MockPodOperator pods = new MockPodOperator().withLabels(0, Map.of(
+                Labels.STRIMZI_CONTROLLER_ROLE_LABEL, "false",
+                Labels.STRIMZI_BROKER_ROLE_LABEL, "true"));
+
+        Admin admin = mockAdmin(0, List.of(0));
+        AdminClientProvider adminClientProvider = mock(AdminClientProvider.class);
+        when(adminClientProvider.createAdminClient(any(), any(), any())).thenReturn(admin);
+
+        createRoller(Set.of(node0), pods.operator(), adminClientProvider, DESIRED_CONFIG)
+                .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                .toCompletableFuture().join();
+
+        // Pod is rolled as broker using the broker admin client
+        assertThat(pods.restarted(), is(List.of(0)));
+        verify(adminClientProvider, never()).createControllerAdminClient(any(), any(), any());
+        verify(adminClientProvider, times(1)).createAdminClient(any(), any(), any());
+    }
+
+    @Test
+    public void testPodRoleLabelOverridesControllerNodeRefWithCombined() {
+        // NodeRef defines 0 as controller, but pod labels override it to a combined
+        NodeRef node0 = controller(0);
+        MockPodOperator pods = new MockPodOperator().withLabels(0, Map.of(
+                Labels.STRIMZI_CONTROLLER_ROLE_LABEL, "true",
+                Labels.STRIMZI_BROKER_ROLE_LABEL, "true"));
+
+        Admin admin = mockAdmin(0, List.of(0));
+        AdminClientProvider adminClientProvider = mock(AdminClientProvider.class);
+        when(adminClientProvider.createAdminClient(any(), any(), any())).thenReturn(admin);
+        when(adminClientProvider.createControllerAdminClient(any(), any(), any())).thenReturn(admin);
+
+        createRoller(Set.of(node0), pods.operator(), adminClientProvider, DESIRED_CONFIG)
+                .rollingRestart(pod -> RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE))
+                .toCompletableFuture().join();
+
+        // Pod is rolled as combined using both controller and broker admin clients
+        assertThat(pods.restarted(), is(List.of(0)));
+        verify(adminClientProvider, times(1)).createControllerAdminClient(any(), any(), any());
+        verify(adminClientProvider, times(1)).createAdminClient(any(), any(), any());
+    }
+
+    @Test
+    public void testForceRestartWhenBackoffIsExhausted() {
+        MockPodOperator pods = new MockPodOperator();
+        Admin admin = mockAdmin(0, List.of());
+
+        // The availability check fails on the first four attempts, which exhausts the back-off (4 attempts),
+        // and then succeeds on the 5th call, which is the check made right before the pod is force-restarted
+        ListTopicsResult failing = mock(ListTopicsResult.class);
+        KafkaFutureImpl<Set<String>> failedNames = new KafkaFutureImpl<>();
+        failedNames.completeExceptionally(new RuntimeException("Test exception"));
+        when(failing.names()).thenReturn(failedNames);
+        ListTopicsResult succeeding = mock(ListTopicsResult.class);
+        when(succeeding.names()).thenReturn(KafkaFuture.completedFuture(Set.of()));
+        when(admin.listTopics(any(ListTopicsOptions.class))).thenReturn(failing, failing, failing, failing, succeeding);
+
+        NodeRef node0 = broker(0);
+        Map<String, RestartReasons> reasons = new HashMap<>();
+        createRoller(createNodes(node0), pods.operator(), admin)
+                .rollingRestart(pod -> {
+                    RestartReasons podReasons = RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE);
+                    reasons.put(pod.getMetadata().getName(), podReasons);
+                    return podReasons;
+                })
+                .toCompletableFuture().join();
+
+        assertThat(pods.restarted(), is(List.of(0)));
+        // 4 failed attempts, plus the final check before the forced restart
+        verify(admin, times(5)).listTopics(any(ListTopicsOptions.class));
+        assertThat(reasons.get(node0.podName()).getReasons(), is(Set.of(
+                RestartReason.MANUAL_ROLLING_UPDATE,
+                RestartReason.POD_FORCE_RESTART_ON_ERROR)));
+    }
+
+    @Test
+    public void testSslAuthenticationExceptionGivesPodUnresponsive() {
+        MockPodOperator pods = new MockPodOperator();
+        Admin admin = mockAdmin(0, List.of());
+
+        ListTopicsResult listTopicsResult = mock(ListTopicsResult.class);
+        KafkaFutureImpl<Set<String>> failedFuture = new KafkaFutureImpl<>();
+        failedFuture.completeExceptionally(new SslAuthenticationException("SSL handshake failed"));
+        when(listTopicsResult.names()).thenReturn(failedFuture);
+        when(admin.listTopics(any(ListTopicsOptions.class))).thenReturn(listTopicsResult);
+
+        NodeRef node0 = broker(0);
+        Map<String, RestartReasons> reasons = new HashMap<>();
+        createRoller(Set.of(node0), pods.operator(), admin)
+                .rollingRestart(pod -> {
+                    RestartReasons podReasons = RestartReasons.of(RestartReason.MANUAL_ROLLING_UPDATE);
+                    reasons.put(pod.getMetadata().getName(), podReasons);
+                    return podReasons;
+                })
+                .toCompletableFuture().join();
+
+        assertThat(pods.restarted(), is(List.of(0)));
+        // POD_FORCE_RESTART_ON_ERROR is only added after the back-off is exhausted, so this also tests that
+        // SSL error was not ignored on the earlier attempts. POD_UNRESPONSIVE is added by the final, forced check ignoring SSL error.
+        verify(admin, times(5)).listTopics(any(ListTopicsOptions.class));
+        assertThat(reasons.get(node0.podName()).getReasons(), is(Set.of(
+                RestartReason.MANUAL_ROLLING_UPDATE,
+                RestartReason.POD_UNRESPONSIVE,
+                RestartReason.POD_FORCE_RESTART_ON_ERROR)));
     }
 
     private static KafkaRoller createRoller(Set<NodeRef> nodes, PodOperator podOps, Admin admin) {
@@ -818,6 +1050,10 @@ public class KafkaRollerTest {
     }
 
     private static KafkaRoller createRoller(Set<NodeRef> nodes, PodOperator podOps, AdminClientProvider adminClientProvider, String desiredConfig, KafkaAgentClient agentClient, KubernetesRestartEventPublisher eventsPublisher) {
+        return createRoller(nodes, podOps, adminClientProvider, desiredConfig, ResourceUtils.kafkaAgentClientProvider(agentClient), eventsPublisher);
+    }
+
+    private static KafkaRoller createRoller(Set<NodeRef> nodes, PodOperator podOps, AdminClientProvider adminClientProvider, String desiredConfig, KafkaAgentClientProvider agentClientProvider, KubernetesRestartEventPublisher eventsPublisher) {
         return new KafkaRoller(
                 new Reconciliation("test", "Kafka", "ns", CLUSTER),
                 podOps,
@@ -827,7 +1063,7 @@ public class KafkaRollerTest {
                 nodes,
                 new Identity(null, null),
                 adminClientProvider,
-                ResourceUtils.kafkaAgentClientProvider(agentClient),
+                agentClientProvider,
                 nodeId -> desiredConfig,
                 KafkaVersionTestUtils.getLatestVersion(),
                 true,
@@ -864,8 +1100,8 @@ public class KafkaRollerTest {
         private final Map<Integer, Map<String, String>> labels = new HashMap<>();
 
         /**
-         * Pods that are not ready when the rolling starts, but become ready while the createRoller waits for them. So
-         * they are considered unready for ordering the createNodes, but they can be restarted.
+         * Pods that are not ready when the rolling starts, but become ready while the roller waits for them. So
+         * they are considered unready for ordering the nodes, but they can be restarted.
          */
         MockPodOperator unready(int... nodeIds) {
             Arrays.stream(nodeIds).forEach(unready::add);
@@ -902,6 +1138,14 @@ public class KafkaRollerTest {
          */
         MockPodOperator withStatus(int nodeId, PodStatus status) {
             statuses.put(nodeId, status);
+            return this;
+        }
+
+        /**
+         * Pods that have the given labels, for example the role labels. By default, pods have no labels.
+         */
+        MockPodOperator withLabels(int nodeId, Map<String, String> podLabels) {
+            labels.put(nodeId, podLabels);
             return this;
         }
 
@@ -963,7 +1207,7 @@ public class KafkaRollerTest {
      * and all the given controllers are caught up with the active controller.
      *
      * @param activeController  Id of the active controller (the quorum leader)
-     * @param controllerIds     Ids of all the createNodes with the controller role
+     * @param controllerIds     Ids of all the nodes with the controller role
      */
     private static Admin mockAdmin(int activeController, Collection<Integer> controllerIds) {
         Admin admin = mock(Admin.class);
