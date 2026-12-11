@@ -87,9 +87,7 @@ This ensures the auto-rebalance can actually fix all detected violations.
 
 [IMPORTANT]
 ====
-The anomaly detection goals must always be a subset of Cruise Control's default goals.
-Cruise Control performs startup validation checks that require anomaly detection goals to be a subset of the configured default goals.
-If you specify anomaly detection goals that are not part of the default goals, Strimzi automatically overwrites the anomaly detection goals to match the configured default goals to prevent Cruise Control startup failures.
+If you specify anomaly detection goals that are not part of the default goals(configured using `default.goals` parameter within `spec.cruiseControl.config`, if not set, default goals are used), Strimzi automatically overwrites the anomaly detection goals to match the configured default goals to prevent Cruise Control startup failures.
 ====
 
 By default, Cruise Control monitors these goals:
