@@ -113,7 +113,7 @@ spec:
     # ... broker configuration
   cruiseControl:
     config:
-      anomaly.detection.goals: >
+      anomaly.detection.goals: >-
         com.linkedin.kafka.cruisecontrol.analyzer.goals.RackAwareGoal,
         com.linkedin.kafka.cruisecontrol.analyzer.goals.ReplicaCapacityGoal,
         com.linkedin.kafka.cruisecontrol.analyzer.goals.DiskCapacityGoal,
