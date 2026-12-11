@@ -22,6 +22,15 @@ import java.util.Map;
 public class TopicOperatorPerformanceReporter extends BasePerformanceReporter {
     private static final Logger LOGGER = LogManager.getLogger(TopicOperatorPerformanceReporter.class);
 
+    /**
+     * Creates a new builder for a single Topic Operator performance report.
+     *
+     * @return  New Topic Operator performance data builder
+     */
+    public TopicOperatorDataBuilder builder() {
+        return new TopicOperatorDataBuilder(this);
+    }
+
     @Override
     protected Path resolveComponentUseCasePathDir(Path performanceLogDir, String useCaseName, Map<String, Object> performanceAttributes) {
         final String maxBatchSize = performanceAttributes.getOrDefault(PerformanceConstants.TOPIC_OPERATOR_IN_MAX_BATCH_SIZE, "").toString();
