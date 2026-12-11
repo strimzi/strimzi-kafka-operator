@@ -26,7 +26,9 @@ import java.time.Clock;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
 
 import static io.strimzi.operator.common.ca.Ca.ANNO_STRIMZI_IO_CA_CERT_GENERATION;
 import static java.util.Collections.emptyList;
@@ -46,6 +48,7 @@ public abstract class CaProvider {
     protected final Map<String, String> caLabels;
     protected final Secret existingCaCertSecret;
     protected final Secret existingCaKeySecret;
+    protected final Function<String, CompletionStage<Void>> otherCaResourceDeleter;
 
     /**
      * Creates a CA provider.
@@ -83,20 +86,26 @@ public abstract class CaProvider {
     ) {
         return switch (caConfig.getCertificateManagerType()) {
             case STRIMZI -> {
+                Function<String, CompletionStage<Void>> certManagerCertResourceDeleter = pfa.hasCertManagerCertificates() ?
+                        CertManagerCaProvider.getCertificateResourceDeleter(reconciliation, certManagerCertificateOperator) :
+                        entity -> CompletableFuture.completedStage(null);
                 if (caConfig.isGenerateCa()) {
                     yield new InternalCaProvider(reconciliation, caRole, caConfig, kafkaCr, secretOperator, certIssuer,
-                            passwordGenerator, clock, existingCaCertSecret, existingCaKeySecret
+                            passwordGenerator, clock, existingCaCertSecret, existingCaKeySecret, certManagerCertResourceDeleter
                     );
                 } else {
                     yield new CustomCaProvider(reconciliation, caRole, caConfig, kafkaCr, certIssuer, passwordGenerator,
-                            existingCaCertSecret, existingCaKeySecret
+                            existingCaCertSecret, existingCaKeySecret, certManagerCertResourceDeleter
                     );
                 }
             }
             case CERT_MANAGER -> {
                 if (pfa.hasCertManagerCertificates()) {
                     yield new CertManagerCaProvider(reconciliation, caRole, caConfig, kafkaCr, existingCaCertSecret,
-                            clusterOperatorCertSecret, certManagerCertificateOperator, secretOperator);
+                            clusterOperatorCertSecret, certManagerCertificateOperator, secretOperator,
+                            // No other CA types have resources that require cleaning up
+                            // If this changes in future CertManagerCa must be updated to invoke this deleter
+                            i -> CompletableFuture.completedStage(null));
                 } else {
                     String errorMessage = String.format("The cert-manager Certificates API is not available in this Kubernetes cluster. Using the cert-manager CA type in Kafka cluster %s is not possible. " +
                             "If the API has become available since the cluster operator was started, delete the cluster operator pod so it is recreated. The cluster operator refreshes the set of available features during startup.", reconciliation.name());
@@ -111,14 +120,15 @@ public abstract class CaProvider {
     /**
      * Constructor.
      *
-     * @param reconciliation        Reconciliation marker
-     * @param caRole                The role of the CA
-     * @param caConfig              CA configuration
-     * @param kafkaCr               The Kafka custom resource
-     * @param existingCaCertSecret  Existing CA certificate secret
-     * @param existingCaKeySecret   Existing CA key secret
+     * @param reconciliation            Reconciliation marker
+     * @param caRole                    The role of the CA
+     * @param caConfig                  CA configuration
+     * @param kafkaCr                   The Kafka custom resource
+     * @param existingCaCertSecret      Existing CA certificate secret
+     * @param existingCaKeySecret       Existing CA key secret
+     * @param otherCaResourceDeleter    Deletes certificate resources from other CA types
      */
-    CaProvider(Reconciliation reconciliation, Ca.CaRole caRole, CaConfig caConfig, Kafka kafkaCr, Secret existingCaCertSecret, Secret existingCaKeySecret) {
+    CaProvider(Reconciliation reconciliation, Ca.CaRole caRole, CaConfig caConfig, Kafka kafkaCr, Secret existingCaCertSecret, Secret existingCaKeySecret, Function<String, CompletionStage<Void>> otherCaResourceDeleter) {
         this.reconciliation = reconciliation;
         this.caRole = caRole;
         this.caConfig = caConfig;
@@ -126,6 +136,7 @@ public abstract class CaProvider {
         this.caLabels = Labels.generateDefaultLabels(kafkaCr, Labels.APPLICATION_NAME, "certificate-authority", AbstractModel.STRIMZI_CLUSTER_OPERATOR_NAME).toMap();
         this.existingCaCertSecret = existingCaCertSecret;
         this.existingCaKeySecret = existingCaKeySecret;
+        this.otherCaResourceDeleter = otherCaResourceDeleter;
     }
 
     /**

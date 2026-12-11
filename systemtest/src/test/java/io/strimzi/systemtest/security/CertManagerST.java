@@ -583,6 +583,14 @@ public class CertManagerST extends AbstractST {
                         .build()
         );
 
+        // Check Certificate resources have been created
+        List<Certificate> certificates = KubeResourceManager.get().kubeClient().getClient()
+                .resources(Certificate.class, CertificateList.class)
+                .inNamespace(testStorage.getNamespaceName())
+                .list()
+                .getItems();
+        assertThat("Certificate resources for Kafka nodes, cluster operator and entity operators must exist", certificates.size(), is(7));
+
         LOGGER.info("Kafka cluster {}/{} is ready with cert-manager cluster CA",
                 testStorage.getNamespaceName(), testStorage.getClusterName());
 
@@ -726,6 +734,16 @@ public class CertManagerST extends AbstractST {
                     return coSecret != null
                             && expectedGeneration.equals(Annotations.stringAnnotation(coSecret, Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION, ""));
                 });
+
+        LOGGER.info("Checking Certificate resources were deleted by the operator");
+        assertThat("Certificate resources must be deleted by the operator",
+                KubeResourceManager.get().kubeClient().getClient()
+                        .resources(Certificate.class, CertificateList.class)
+                        .inNamespace(testStorage.getNamespaceName())
+                        .list()
+                        .getItems()
+                        .size(),
+                is(0));
 
         // Switch from custom CA back to cert-manager
         LOGGER.info("Switching cluster CA from custom CA back to cert-manager");
