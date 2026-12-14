@@ -2,6 +2,7 @@
 
 ## 1.4.0
 
+
 * Add support for Kafka 4.3.2 and 4.4.0
 * Remove support for Kafka 4.2.x
 * Update Kafka Exporter to [1.12.0](https://github.com/danielqsj/kafka_exporter/releases/tag/v1.12.0)
@@ -17,7 +18,9 @@
   While the automatic rebalancing on goal violation feature is in Early Access it is not recommended for use in production.
 * Add new metric `strimzi_reconciliations_in_progress_start_time_seconds` to the Cluster, Topic, and User Operators with the start time of currently running reconciliations to help detect stuck reconciliations
 * Update Strimzi metrics-reporter to 0.5.0
-* Update HTTP bridge to 1.3.0
+* Update HTTP bridge to 1.3.0 (addresses [GHSA-g27x-chq5-27gf](https://github.com/strimzi/strimzi-kafka-bridge/security/advisories/GHSA-g27x-chq5-27gf) and [GHSA-p9pv-x3wv-xj3r](https://github.com/strimzi/strimzi-kafka-bridge/security/advisories/GHSA-p9pv-x3wv-xj3r) )
+* Fix sensitive information exposed in Cruise Control integration / `HashLoginServiceApiCredentials` class ([GHSA-mh47-7843-39r6](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-mh47-7843-39r6))
+* Fix cross-namespace Connect REST API access ([GHSA-97gx-2h3j-xxp4](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-97gx-2h3j-xxp4))
 
 ### Major changes, deprecations, and removals
 
