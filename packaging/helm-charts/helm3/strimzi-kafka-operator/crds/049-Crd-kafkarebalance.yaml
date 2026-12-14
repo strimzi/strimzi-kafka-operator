@@ -66,6 +66,7 @@ spec:
                   type: array
                   items:
                     type: integer
+                    format: int32
                   description: The list of newly added brokers in case of scaling up or the ones to be removed in case of scaling down to use for rebalancing. This list can be used only with rebalancing mode `add-brokers` and `removed-brokers`. It is ignored with `full` mode.
                 goals:
                   type: array
@@ -83,18 +84,22 @@ spec:
                   description: A regular expression where any matching topics will be excluded from the calculation of optimization proposals. This expression will be parsed by the java.util.regex.Pattern class; for more information on the supported format consult the documentation for that class.
                 concurrentPartitionMovementsPerBroker:
                   type: integer
+                  format: int32
                   minimum: 0
                   description: The upper bound of ongoing partition replica movements going into/out of each broker. Default is 5.
                 concurrentIntraBrokerPartitionMovements:
                   type: integer
+                  format: int32
                   minimum: 0
                   description: The upper bound of ongoing partition replica movements between disks within each broker. Default is 2.
                 concurrentLeaderMovements:
                   type: integer
+                  format: int32
                   minimum: 0
                   description: The upper bound of ongoing partition leadership movements. Default is 1000.
                 replicationThrottle:
                   type: integer
+                  format: int64
                   minimum: 0
                   description: "The upper bound, in bytes per second, on the bandwidth used to move replicas. There is no limit by default."
                 replicaMovementStrategies:
@@ -110,12 +115,14 @@ spec:
                     properties:
                       brokerId:
                         type: integer
+                        format: int32
                         description: ID of the broker that contains the disk from which you want to move the partition replicas.
                       volumeIds:
                         type: array
                         minItems: 1
                         items:
                           type: integer
+                          format: int32
                         description: IDs of the disks from which the partition replicas need to be moved.
                   description: List of brokers and their corresponding volumes from which replicas need to be moved.
               description: The specification of the Kafka rebalance.
@@ -145,6 +152,7 @@ spec:
                   description: List of status conditions.
                 observedGeneration:
                   type: integer
+                  format: int64
                   description: The generation of the CRD that was last reconciled by the operator.
                 sessionId:
                   type: string

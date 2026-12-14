@@ -59,6 +59,7 @@ spec:
                   description: The Kafka Connect version. Defaults to the latest version. Consult the user documentation to understand the process required to upgrade or downgrade the version.
                 replicas:
                   type: integer
+                  format: int32
                   description: The number of pods in the Kafka Connect group. Required in the `v1` version of the Strimzi API.
                 image:
                   type: string
@@ -295,6 +296,7 @@ spec:
                         properties:
                           tasksMax:
                             type: integer
+                            format: int32
                             minimum: 1
                             description: The maximum number of tasks for the Kafka Connector.
                           version:
@@ -319,6 +321,7 @@ spec:
                                 description: Whether automatic restart for failed connectors and tasks should be enabled or disabled.
                               maxRestarts:
                                 type: integer
+                                format: int32
                                 description: "The maximum number of connector restarts that the operator will try. If the connector remains in a failed state after reaching this limit, it must be restarted manually by the user. Defaults to an unlimited number of restarts."
                             description: Automatic restart of connector and tasks configuration.
                           listOffsets:
@@ -351,6 +354,7 @@ spec:
                         properties:
                           tasksMax:
                             type: integer
+                            format: int32
                             minimum: 1
                             description: The maximum number of tasks for the Kafka Connector.
                           version:
@@ -375,6 +379,7 @@ spec:
                                 description: Whether automatic restart for failed connectors and tasks should be enabled or disabled.
                               maxRestarts:
                                 type: integer
+                                format: int32
                                 description: "The maximum number of connector restarts that the operator will try. If the connector remains in a failed state after reaching this limit, it must be restarted manually by the user. Defaults to an unlimited number of restarts."
                             description: Automatic restart of connector and tasks configuration.
                           listOffsets:
@@ -451,22 +456,27 @@ spec:
                   properties:
                     initialDelaySeconds:
                       type: integer
+                      format: int32
                       minimum: 0
                       description: The initial delay before first the health is first checked. Default to 15 seconds. Minimum value is 0.
                     timeoutSeconds:
                       type: integer
+                      format: int32
                       minimum: 1
                       description: The timeout for each attempted health check. Default to 5 seconds. Minimum value is 1.
                     periodSeconds:
                       type: integer
+                      format: int32
                       minimum: 1
                       description: How often (in seconds) to perform the probe. Default to 10 seconds. Minimum value is 1.
                     successThreshold:
                       type: integer
+                      format: int32
                       minimum: 1
                       description: Minimum consecutive successes for the probe to be considered successful after having failed. Defaults to 1. Must be 1 for liveness. Minimum value is 1.
                     failureThreshold:
                       type: integer
+                      format: int32
                       minimum: 1
                       description: Minimum consecutive failures for the probe to be considered failed after having succeeded. Defaults to 3. Minimum value is 1.
                   description: Pod liveness checking.
@@ -475,22 +485,27 @@ spec:
                   properties:
                     initialDelaySeconds:
                       type: integer
+                      format: int32
                       minimum: 0
                       description: The initial delay before first the health is first checked. Default to 15 seconds. Minimum value is 0.
                     timeoutSeconds:
                       type: integer
+                      format: int32
                       minimum: 1
                       description: The timeout for each attempted health check. Default to 5 seconds. Minimum value is 1.
                     periodSeconds:
                       type: integer
+                      format: int32
                       minimum: 1
                       description: How often (in seconds) to perform the probe. Default to 10 seconds. Minimum value is 1.
                     successThreshold:
                       type: integer
+                      format: int32
                       minimum: 1
                       description: Minimum consecutive successes for the probe to be considered successful after having failed. Defaults to 1. Must be 1 for liveness. Minimum value is 1.
                     failureThreshold:
                       type: integer
+                      format: int32
                       minimum: 1
                       description: Minimum consecutive failures for the probe to be considered failed after having succeeded. Defaults to 3. Minimum value is 1.
                   description: Pod readiness checking.
@@ -704,14 +719,17 @@ spec:
                                   type: string
                             fsGroup:
                               type: integer
+                              format: int64
                             fsGroupChangePolicy:
                               type: string
                             runAsGroup:
                               type: integer
+                              format: int64
                             runAsNonRoot:
                               type: boolean
                             runAsUser:
                               type: integer
+                              format: int64
                             seLinuxChangePolicy:
                               type: string
                             seLinuxOptions:
@@ -736,6 +754,7 @@ spec:
                               type: array
                               items:
                                 type: integer
+                                format: int64
                             supplementalGroupsPolicy:
                               type: string
                             sysctls:
@@ -761,6 +780,7 @@ spec:
                           description: Configures pod-level security attributes and common container settings.
                         terminationGracePeriodSeconds:
                           type: integer
+                          format: int32
                           minimum: 0
                           description: "The grace period is the duration in seconds after the processes running in the pod are sent a termination signal, and the time when the processes are forcibly halted with a kill signal. Set this value to longer than the expected cleanup time for your process. Value must be a non-negative integer. A zero value indicates delete immediately. You might need to increase the grace period for very large Kafka clusters, so that the Kafka brokers have enough time to transfer their work to another broker before they are terminated. Defaults to 30 seconds."
                         affinity:
@@ -805,6 +825,7 @@ spec:
                                                     type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: object
                                   properties:
@@ -906,6 +927,7 @@ spec:
                                             type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: array
                                   items:
@@ -1032,6 +1054,7 @@ spec:
                                             type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: array
                                   items:
@@ -1105,6 +1128,7 @@ spec:
                                 type: string
                               tolerationSeconds:
                                 type: integer
+                                format: int64
                               value:
                                 type: string
                           description: The pod's tolerations.
@@ -1139,8 +1163,10 @@ spec:
                                   type: string
                               maxSkew:
                                 type: integer
+                                format: int32
                               minDomains:
                                 type: integer
+                                format: int32
                               nodeAffinityPolicy:
                                 type: string
                               nodeTaintsPolicy:
@@ -1217,8 +1243,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -1228,10 +1256,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   optional:
                                     type: boolean
                                   secretName:
@@ -1242,8 +1272,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -1253,10 +1285,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   name:
                                     type: string
                                   optional:
@@ -1325,10 +1359,12 @@ spec:
                                               type: string
                                             expirationSeconds:
                                               type: integer
+                                              format: int64
                                             path:
                                               type: string
                                             user:
                                               type: integer
+                                              format: int64
                                           description: Information about the serviceAccountToken data to project.
                                       oneOf:
                                         - properties:
@@ -1358,8 +1394,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -1369,10 +1407,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   optional:
                                     type: boolean
                                   secretName:
@@ -1383,8 +1423,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -1394,10 +1436,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   name:
                                     type: string
                                   optional:
@@ -1575,10 +1619,12 @@ spec:
                               type: boolean
                             runAsGroup:
                               type: integer
+                              format: int64
                             runAsNonRoot:
                               type: boolean
                             runAsUser:
                               type: integer
+                              format: int64
                             seLinuxOptions:
                               type: object
                               properties:
@@ -1722,10 +1768,12 @@ spec:
                               type: boolean
                             runAsGroup:
                               type: integer
+                              format: int64
                             runAsNonRoot:
                               type: boolean
                             runAsUser:
                               type: integer
+                              format: int64
                             seLinuxOptions:
                               type: object
                               properties:
@@ -1800,6 +1848,7 @@ spec:
                           description: Metadata to apply to the `PodDisruptionBudgetTemplate` resource.
                         maxUnavailable:
                           type: integer
+                          format: int32
                           minimum: 0
                           description: "Maximum number of unavailable pods to allow automatic Pod eviction. A Pod eviction is allowed when the `maxUnavailable` number of pods or fewer are unavailable after the eviction. Setting this value to 0 prevents all voluntary evictions, so the pods must be evicted manually. Defaults to 1."
                       description: Template for Kafka Connect `PodDisruptionBudget`.
@@ -1876,14 +1925,17 @@ spec:
                                   type: string
                             fsGroup:
                               type: integer
+                              format: int64
                             fsGroupChangePolicy:
                               type: string
                             runAsGroup:
                               type: integer
+                              format: int64
                             runAsNonRoot:
                               type: boolean
                             runAsUser:
                               type: integer
+                              format: int64
                             seLinuxChangePolicy:
                               type: string
                             seLinuxOptions:
@@ -1908,6 +1960,7 @@ spec:
                               type: array
                               items:
                                 type: integer
+                                format: int64
                             supplementalGroupsPolicy:
                               type: string
                             sysctls:
@@ -1933,6 +1986,7 @@ spec:
                           description: Configures pod-level security attributes and common container settings.
                         terminationGracePeriodSeconds:
                           type: integer
+                          format: int32
                           minimum: 0
                           description: "The grace period is the duration in seconds after the processes running in the pod are sent a termination signal, and the time when the processes are forcibly halted with a kill signal. Set this value to longer than the expected cleanup time for your process. Value must be a non-negative integer. A zero value indicates delete immediately. You might need to increase the grace period for very large Kafka clusters, so that the Kafka brokers have enough time to transfer their work to another broker before they are terminated. Defaults to 30 seconds."
                         affinity:
@@ -1977,6 +2031,7 @@ spec:
                                                     type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: object
                                   properties:
@@ -2078,6 +2133,7 @@ spec:
                                             type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: array
                                   items:
@@ -2204,6 +2260,7 @@ spec:
                                             type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: array
                                   items:
@@ -2277,6 +2334,7 @@ spec:
                                 type: string
                               tolerationSeconds:
                                 type: integer
+                                format: int64
                               value:
                                 type: string
                           description: The pod's tolerations.
@@ -2311,8 +2369,10 @@ spec:
                                   type: string
                               maxSkew:
                                 type: integer
+                                format: int32
                               minDomains:
                                 type: integer
+                                format: int32
                               nodeAffinityPolicy:
                                 type: string
                               nodeTaintsPolicy:
@@ -2389,8 +2449,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -2400,10 +2462,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   optional:
                                     type: boolean
                                   secretName:
@@ -2414,8 +2478,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -2425,10 +2491,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   name:
                                     type: string
                                   optional:
@@ -2497,10 +2565,12 @@ spec:
                                               type: string
                                             expirationSeconds:
                                               type: integer
+                                              format: int64
                                             path:
                                               type: string
                                             user:
                                               type: integer
+                                              format: int64
                                           description: Information about the serviceAccountToken data to project.
                                       oneOf:
                                         - properties:
@@ -2609,10 +2679,12 @@ spec:
                               type: boolean
                             runAsGroup:
                               type: integer
+                              format: int64
                             runAsNonRoot:
                               type: boolean
                             runAsUser:
                               type: integer
+                              format: int64
                             seLinuxOptions:
                               type: object
                               properties:
@@ -2757,6 +2829,7 @@ spec:
                   description: List of status conditions.
                 observedGeneration:
                   type: integer
+                  format: int64
                   description: The generation of the CRD that was last reconciled by the operator.
                 url:
                   type: string
@@ -2774,6 +2847,7 @@ spec:
                     properties:
                       count:
                         type: integer
+                        format: int32
                         description: The number of times the connector or task is restarted.
                       connectorName:
                         type: string
@@ -2802,6 +2876,7 @@ spec:
                   description: Label selector for pods providing this resource.
                 replicas:
                   type: integer
+                  format: int32
                   description: The current number of pods being used to provide this resource.
               description: The status of the Kafka MirrorMaker 2 cluster.
           required:

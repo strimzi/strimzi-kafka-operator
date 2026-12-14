@@ -47,10 +47,12 @@ spec:
             type: object
           someInt:
             type: integer
+            format: int32
             minimum: 0
             maximum: 10
           someOtherInt:
             type: integer
+            format: int32
             maximum: 10
           listWithMinimum:
             type: array
@@ -90,10 +92,12 @@ spec:
             type: object
           someInt:
             type: integer
+            format: int32
             minimum: 4
             maximum: 12
           someOtherInt:
             type: integer
+            format: int32
             minimum: 4
             maximum: 10
           listWithMinimum:

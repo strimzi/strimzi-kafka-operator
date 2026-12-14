@@ -115,15 +115,19 @@ spec:
                   description: List of status conditions.
                 observedGeneration:
                   type: integer
+                  format: int64
                   description: The generation of the CRD that was last reconciled by the operator.
                 pods:
                   type: integer
+                  format: int32
                   description: Number of pods managed by this `StrimziPodSet` resource.
                 readyPods:
                   type: integer
+                  format: int32
                   description: Number of pods managed by this `StrimziPodSet` resource that are ready.
                 currentPods:
                   type: integer
+                  format: int32
                   description: Number of pods managed by this `StrimziPodSet` resource that have the current revision.
               description: The status of the StrimziPodSet.
           required:

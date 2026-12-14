@@ -62,10 +62,12 @@ spec:
                 description: The name of the topic. When absent this will default to the metadata.name of the topic. It is recommended to not set this unless the topic name is not a valid Kubernetes resource name.
               partitions:
                 type: integer
+                format: int32
                 minimum: 1
                 description: "The number of partitions the topic should have. This cannot be decreased after topic creation. It can be increased after topic creation, but it is important to understand the consequences that has, especially for topics with semantic partitioning. When absent this will default to the broker configuration for `num.partitions`."
               replicas:
                 type: integer
+                format: int32
                 minimum: 1
                 maximum: 32767
                 description: The number of replicas the topic should have. When absent this will default to the broker configuration for `default.replication.factor`.
@@ -100,6 +102,7 @@ spec:
                 description: List of status conditions.
               observedGeneration:
                 type: integer
+                format: int64
                 description: The generation of the CRD that was last reconciled by the operator.
               topicName:
                 type: string
@@ -112,6 +115,7 @@ spec:
                 properties:
                   targetReplicas:
                     type: integer
+                    format: int32
                     description: The target replicas value requested by the user. This may be different from .spec.replicas when a change is ongoing.
                   state:
                     type: string

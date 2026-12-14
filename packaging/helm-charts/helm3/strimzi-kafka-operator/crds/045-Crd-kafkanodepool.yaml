@@ -60,6 +60,7 @@ spec:
               properties:
                 replicas:
                   type: integer
+                  format: int32
                   minimum: 0
                   description: The number of pods in the pool.
                 storage:
@@ -73,6 +74,7 @@ spec:
                       description: Specifies whether the persistent volume claim is deleted when a Kafka node is deleted. Optional. Defaults to `false`.
                     id:
                       type: integer
+                      format: int32
                       minimum: 0
                       description: Storage identification number. It is mandatory only for storage volumes defined in a storage of type 'jbod'.
                     kraftMetadata:
@@ -115,6 +117,7 @@ spec:
                             description: Specifies whether the persistent volume claim is deleted when a Kafka node is deleted. Optional. Defaults to `false`.
                           id:
                             type: integer
+                            format: int32
                             minimum: 0
                             description: Storage identification number. Mandatory for storage volumes defined with a `jbod` storage type configuration.
                           kraftMetadata:
@@ -276,14 +279,17 @@ spec:
                                   type: string
                             fsGroup:
                               type: integer
+                              format: int64
                             fsGroupChangePolicy:
                               type: string
                             runAsGroup:
                               type: integer
+                              format: int64
                             runAsNonRoot:
                               type: boolean
                             runAsUser:
                               type: integer
+                              format: int64
                             seLinuxChangePolicy:
                               type: string
                             seLinuxOptions:
@@ -308,6 +314,7 @@ spec:
                               type: array
                               items:
                                 type: integer
+                                format: int64
                             supplementalGroupsPolicy:
                               type: string
                             sysctls:
@@ -333,6 +340,7 @@ spec:
                           description: Configures pod-level security attributes and common container settings.
                         terminationGracePeriodSeconds:
                           type: integer
+                          format: int32
                           minimum: 0
                           description: "The grace period is the duration in seconds after the processes running in the pod are sent a termination signal, and the time when the processes are forcibly halted with a kill signal. Set this value to longer than the expected cleanup time for your process. Value must be a non-negative integer. A zero value indicates delete immediately. You might need to increase the grace period for very large Kafka clusters, so that the Kafka brokers have enough time to transfer their work to another broker before they are terminated. Defaults to 30 seconds."
                         affinity:
@@ -377,6 +385,7 @@ spec:
                                                     type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: object
                                   properties:
@@ -478,6 +487,7 @@ spec:
                                             type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: array
                                   items:
@@ -604,6 +614,7 @@ spec:
                                             type: string
                                       weight:
                                         type: integer
+                                        format: int32
                                 requiredDuringSchedulingIgnoredDuringExecution:
                                   type: array
                                   items:
@@ -677,6 +688,7 @@ spec:
                                 type: string
                               tolerationSeconds:
                                 type: integer
+                                format: int64
                               value:
                                 type: string
                           description: The pod's tolerations.
@@ -711,8 +723,10 @@ spec:
                                   type: string
                               maxSkew:
                                 type: integer
+                                format: int32
                               minDomains:
                                 type: integer
+                                format: int32
                               nodeAffinityPolicy:
                                 type: string
                               nodeTaintsPolicy:
@@ -789,8 +803,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -800,10 +816,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   optional:
                                     type: boolean
                                   secretName:
@@ -814,8 +832,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -825,10 +845,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   name:
                                     type: string
                                   optional:
@@ -897,10 +919,12 @@ spec:
                                               type: string
                                             expirationSeconds:
                                               type: integer
+                                              format: int64
                                             path:
                                               type: string
                                             user:
                                               type: integer
+                                              format: int64
                                           description: Information about the serviceAccountToken data to project.
                                       oneOf:
                                         - properties:
@@ -930,8 +954,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -941,10 +967,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   optional:
                                     type: boolean
                                   secretName:
@@ -955,8 +983,10 @@ spec:
                                 properties:
                                   defaultMode:
                                     type: integer
+                                    format: int32
                                   defaultUser:
                                     type: integer
+                                    format: int64
                                   items:
                                     type: array
                                     items:
@@ -966,10 +996,12 @@ spec:
                                           type: string
                                         mode:
                                           type: integer
+                                          format: int32
                                         path:
                                           type: string
                                         user:
                                           type: integer
+                                          format: int64
                                   name:
                                     type: string
                                   optional:
@@ -1153,10 +1185,12 @@ spec:
                               type: boolean
                             runAsGroup:
                               type: integer
+                              format: int64
                             runAsNonRoot:
                               type: boolean
                             runAsUser:
                               type: integer
+                              format: int64
                             seLinuxOptions:
                               type: object
                               properties:
@@ -1300,10 +1334,12 @@ spec:
                               type: boolean
                             runAsGroup:
                               type: integer
+                              format: int64
                             runAsNonRoot:
                               type: boolean
                             runAsUser:
                               type: integer
+                              format: int64
                             seLinuxOptions:
                               type: object
                               properties:
@@ -1391,11 +1427,13 @@ spec:
                   description: List of status conditions.
                 observedGeneration:
                   type: integer
+                  format: int64
                   description: The generation of the CRD that was last reconciled by the operator.
                 nodeIds:
                   type: array
                   items:
                     type: integer
+                    format: int32
                   description: Node IDs used by Kafka nodes in this pool.
                 clusterId:
                   type: string
@@ -1410,6 +1448,7 @@ spec:
                   description: The roles currently assigned to this pool.
                 replicas:
                   type: integer
+                  format: int32
                   description: The current number of pods being used to provide this resource.
                 labelSelector:
                   type: string

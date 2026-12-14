@@ -862,6 +862,7 @@ class CrdGenerator {
                 || Long.class.equals(elementType)
                 || long.class.equals(elementType)) {
             itemResult.put("type", "integer");
+            putIntegerFormat(itemResult, elementType);
         } else if (Map.class.equals(elementType)) {
             if (isMapOfTypes(propertyType, String.class, String.class)) {
                 preserveUnknownStringFields(itemResult);
@@ -917,8 +918,27 @@ class CrdGenerator {
             typeName = typeAnno.value();
         }
         result.put("type", typeName);
+        if (typeAnno == null) {
+            putIntegerFormat(result, type);
+        }
 
         return result;
+    }
+
+    /**
+     * Adds the OpenAPI format of a Java integer type, so that the Kubernetes API server rejects values which the
+     * Java type cannot hold.
+     */
+    private void putIntegerFormat(ObjectNode schema, Class<?> type) {
+        if (int.class.equals(type)
+                || Integer.class.equals(type)
+                || short.class.equals(type)
+                || Short.class.equals(type)) {
+            schema.put("format", "int32");
+        } else if (long.class.equals(type)
+                || Long.class.equals(type)) {
+            schema.put("format", "int64");
+        }
     }
 
     private ObjectNode buildQuantityTypeSchema() {

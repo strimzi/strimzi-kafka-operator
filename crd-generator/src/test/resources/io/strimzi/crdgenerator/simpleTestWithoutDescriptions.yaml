@@ -50,10 +50,12 @@ spec:
             pattern: .*
           intProperty:
             type: integer
+            format: int32
             example: 42
             minimum: 42
           longProperty:
             type: integer
+            format: int64
             example: 42
             minimum: 42
           booleanProperty:
@@ -153,6 +155,7 @@ spec:
                                       type: string
                         weight:
                           type: integer
+                          format: int32
                   requiredDuringSchedulingIgnoredDuringExecution:
                     type: object
                     properties:
@@ -254,6 +257,7 @@ spec:
                               type: string
                         weight:
                           type: integer
+                          format: int32
                   requiredDuringSchedulingIgnoredDuringExecution:
                     type: array
                     items:
@@ -380,6 +384,7 @@ spec:
                               type: string
                         weight:
                           type: integer
+                          format: int32
                   requiredDuringSchedulingIgnoredDuringExecution:
                     type: array
                     items:
@@ -456,12 +461,14 @@ spec:
             type: array
             items:
               type: integer
+              format: int32
           listOfInts2:
             type: array
             items:
               type: array
               items:
                 type: integer
+                format: int32
           listOfObjects:
             type: array
             items:
@@ -656,10 +663,12 @@ spec:
             pattern: .*
           intProperty:
             type: integer
+            format: int32
             example: 42
             minimum: 42
           longProperty:
             type: integer
+            format: int64
             example: 42
             minimum: 42
             x-kubernetes-validations:
@@ -763,6 +772,7 @@ spec:
                                       type: string
                         weight:
                           type: integer
+                          format: int32
                   requiredDuringSchedulingIgnoredDuringExecution:
                     type: object
                     properties:
@@ -864,6 +874,7 @@ spec:
                               type: string
                         weight:
                           type: integer
+                          format: int32
                   requiredDuringSchedulingIgnoredDuringExecution:
                     type: array
                     items:
@@ -990,6 +1001,7 @@ spec:
                               type: string
                         weight:
                           type: integer
+                          format: int32
                   requiredDuringSchedulingIgnoredDuringExecution:
                     type: array
                     items:
@@ -1066,12 +1078,14 @@ spec:
             type: array
             items:
               type: integer
+              format: int32
           listOfInts2:
             type: array
             items:
               type: array
               items:
                 type: integer
+                format: int32
           listOfObjects:
             type: array
             items:

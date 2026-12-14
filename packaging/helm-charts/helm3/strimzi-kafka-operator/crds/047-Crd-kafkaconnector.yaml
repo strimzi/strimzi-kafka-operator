@@ -66,6 +66,7 @@ spec:
                   description: The Class for the Kafka Connector.
                 tasksMax:
                   type: integer
+                  format: int32
                   minimum: 1
                   description: The maximum number of tasks for the Kafka Connector.
                 autoRestart:
@@ -76,6 +77,7 @@ spec:
                       description: Whether automatic restart for failed connectors and tasks should be enabled or disabled.
                     maxRestarts:
                       type: integer
+                      format: int32
                       description: "The maximum number of connector restarts that the operator will try. If the connector remains in a failed state after reaching this limit, it must be restarted manually by the user. Defaults to an unlimited number of restarts."
                   description: Automatic restart of connector and tasks configuration.
                 version:
@@ -143,12 +145,14 @@ spec:
                   description: List of status conditions.
                 observedGeneration:
                   type: integer
+                  format: int64
                   description: The generation of the CRD that was last reconciled by the operator.
                 autoRestart:
                   type: object
                   properties:
                     count:
                       type: integer
+                      format: int32
                       description: The number of times the connector or task is restarted.
                     connectorName:
                       type: string
@@ -163,6 +167,7 @@ spec:
                   description: "The connector status, as reported by the Kafka Connect REST API."
                 tasksMax:
                   type: integer
+                  format: int32
                   description: The maximum number of tasks for the Kafka Connector.
                 topics:
                   type: array
