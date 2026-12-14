@@ -27,14 +27,14 @@
 |                       |                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 |-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Assessment Stage      | Complete                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Assessment Date       | 2026-11-10                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Assessment Date       | 2026-12-14 |
 | Software              | [Strimzi](https://github.com/strimzi/strimzi-kafka-operator)                                                                                                                                                                                                                                                                                                                                                                                         |
-| Assessment Basis      | Strimzi `1.3.1` tag (`555c3e0f0`)                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Target Release        | Strimzi 1.3.1                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Assessment Basis      | Strimzi `1.4.0` tag (`9c7d2e670`) |
+| Target Release        | Strimzi 1.4.0 |
 | Website               | https://strimzi.io                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Security Provider     | No — Strimzi manages Apache Kafka on Kubernetes; it is not a security product                                                                                                                                                                                                                                                                                                                                                                        |
 | SBOM                  | Published per release via Syft, attached as attestations to container images using Sigstore                                                                                                                                                                                                                                                                                                                                                          |
-| Included Repositories | [strimzi-kafka-operator](https://github.com/strimzi/strimzi-kafka-operator) (1.3.1), [drain-cleaner](https://github.com/strimzi/drain-cleaner) (1.6.1, the version shipped by the 1.3.1 install manifests), [strimzi-kafka-bridge](https://github.com/strimzi/strimzi-kafka-bridge) (1.2.1), [strimzi-kafka-oauth](https://github.com/strimzi/strimzi-kafka-oauth) (0.18.1), [metrics-reporter](https://github.com/strimzi/metrics-reporter) (0.4.0) |
+| Included Repositories | [strimzi-kafka-operator](https://github.com/strimzi/strimzi-kafka-operator) (1.4.0), [drain-cleaner](https://github.com/strimzi/drain-cleaner) (1.8.0), [kafka-access-operator](https://github.com/strimzi/kafka-access-operator) (0.4.0), [strimzi-kafka-bridge](https://github.com/strimzi/strimzi-kafka-bridge) (1.3.0), [strimzi-kafka-oauth](https://github.com/strimzi/strimzi-kafka-oauth) (0.18.2), [metrics-reporter](https://github.com/strimzi/metrics-reporter) (0.5.0), [sova](https://github.com/strimzi/sova) (0.2.0) |
 | Excluded from Scope   | Kubernetes control plane, CNI plugins, CSI drivers, external identity providers, third-party Kafka Connect plugins, client applications, cert-manager deployment                                                                                                                                                                                                                                                                                     |
 
 ### Security Links
@@ -171,13 +171,23 @@ As with Kafka Connect, the internal worker-to-worker communication and embedded 
 
 #### Kafka Exporter
 
-The Kafka Exporter (version 1.11.0 in Strimzi 1.3.1) uses Kafka APIs to read consumer-group and topic metadata and exposes the resulting metrics in Prometheus format.
-It runs as a separate Deployment, connecting to the internal replication listener (port 9091) using mTLS.
-When Kafka authorization is enabled, the Exporter's identity (`User:CN=<cluster>-kafka-exporter,O=io.strimzi`) is automatically added to `super.users` in the broker configuration, bypassing all ACLs.
-This is necessary for the Exporter to read metadata without requiring per-topic ACL grants, but means a compromised Exporter pod has unrestricted access to the Kafka cluster.
-The Exporter supplements the JMX metrics exposed natively by Kafka brokers with consumer-centric lag metrics critical for operational monitoring.
-A new tool for additional Kafka metrics called Sova has been approved ([proposal #245](https://github.com/strimzi/proposals/pull/245)) and is targeted for future Strimzi releases.
-Eventually this tool should replace Kafka Exporter.
+Kafka Exporter 1.12.0 remains available in Strimzi 1.4.0, but `spec.kafkaExporter` is deprecated in favor of `spec.extraMetrics`.
+Both components run as separate Deployments and use the Kafka replication listener (port 9091) to collect consumer lag metrics.
+They follow the cluster's internal security configuration, which defaults to mTLS.
+When Kafka authorization is enabled and an authenticated internal mode is used, each deployed exporter is granted Kafka super-user status, so its identity can bypass ACLs.
+
+#### Extra Metrics
+
+Extra Metrics uses Sova 0.2.0 and exposes the same Prometheus metric names as Kafka Exporter.
+Its dedicated ServiceAccount can read only the named TLS Secrets it needs when internal TLS is enabled: the trust bundle and, for mTLS, its own identity Secret.
+The generated NetworkPolicy does not restrict which peers can scrape the unauthenticated metrics endpoint.
+
+#### Access Operator
+
+The [Access Operator](https://github.com/strimzi/kafka-access-operator) is an optional, separately installed operator.
+It resolves `KafkaAccess` references to Strimzi-managed Kafka clusters and optional `KafkaUser` credentials, then writes connection details and any associated credentials to a binding Secret.
+The shipped installation grants its ServiceAccount cluster-wide Secret read and write permissions.
+Administrators should restrict who can write `KafkaAccess` resources and read binding Secrets, and account for that broad authority when deploying the operator.
 
 #### Drain Cleaner
 
@@ -204,12 +214,13 @@ Other component interfaces have narrower defaults: the Kafka Connect REST API (p
 Enforcement of NetworkPolicy resources depends on the Kubernetes cluster's CNI plugin and is outside Strimzi's control.
 
 Kafka-protocol communication between Strimzi-managed components is configured with TLS and mTLS authentication by default, using certificates managed by two separate certificate authorities: the Cluster CA for component identity and the Clients CA for client authentication.
-When Kafka authorization is enabled, Strimzi internal component identities (Cluster Operator, Entity Operator, Kafka Exporter, Cruise Control, and broker peers) are automatically granted `super.users` status in the broker configuration to allow internal operations without requiring explicit ACL grants.
+When Kafka authorization is enabled and internal authentication is configured, Strimzi automatically grants `super.users` status to the Cluster Operator, Kafka nodes, and only the optional internal components that are deployed (Topic Operator, User Operator, Kafka Exporter, Extra Metrics, and Cruise Control).
 Other interfaces (REST APIs, metrics endpoints, health endpoints) have independent security configurations.
 Cruise Control's REST API uses HTTP Basic authentication by default, and JMX supports password authentication when `jmxOptions.authentication.type` is set; Prometheus metrics, the Kafka Connect REST API, and health endpoints have no authentication of their own.
 
 Kafka brokers, Kafka Connect workers, and Kafka MirrorMaker 2 workers are managed through `StrimziPodSet` custom resources.
-Cruise Control, Kafka Bridge, and Kafka Exporter run as standard Kubernetes `Deployment` resources.
+Cruise Control, Kafka Bridge, Kafka Exporter, and Extra Metrics run as standard Kubernetes `Deployment` resources.
+For namespace-limited Helm installations, the opt-in `rbac.preferNamespaced` setting uses namespaced RBAC where possible without eliminating all cluster-scoped permissions.
 
 ### Actions
 
@@ -232,6 +243,9 @@ Strimzi automatically manages the lifecycle of TLS certificates used for interna
 The Cluster Operator monitors certificate expiration and initiates renewal before a certificate expires.
 During renewal, the operator generates new certificates, maintains the old CA certificate alongside the new one during a configurable grace period, and performs a rolling restart of affected components to pick up the new certificates.
 Users can also provide their own CA certificates through Kubernetes Secrets, in which case Strimzi manages only the end-entity certificates.
+The RSA key size for Strimzi-generated keys can be set independently using `Kafka.spec.clusterCa.keySize` and `Kafka.spec.clientsCa.keySize`.
+The default is 4096 bits and the minimum is 2048 bits.
+Changing the setting affects new keys; it does not immediately rotate existing keys or change keys managed by an external CA.
 
 As an alternative, Strimzi supports delegating certificate issuance to [cert-manager](https://github.com/strimzi/proposals/blob/main/100-external-certificate-manager.md) (SIP-100), which is Early Access in 1.3.0 and is documented as not recommended for production use.
 When using cert-manager, Strimzi never holds the CA private keys — the user provides a cert-manager Issuer reference and the CA public certificate, and cert-manager handles issuance and renewal.
@@ -245,17 +259,20 @@ For SCRAM-SHA-512 authentication, it generates a random password and stores it i
 The User Operator then configures the corresponding ACLs and quotas in Kafka.
 All credential storage uses Kubernetes Secrets with the operator managing the full lifecycle, including renewal for TLS credentials.
 
-The PKCS12 format for credential Secrets is deprecated as of Strimzi 1.3.0.
-PEM will be the only supported format in a future release.
+The PKCS12 format for CA and `KafkaUser` Secrets is deprecated.
+Generation remains enabled by default in 1.4.0, is scheduled to default to off in 1.5.0, and is scheduled to be removed in 1.8.0.
+Applications that depend on these keystores should migrate to PEM.
 
 #### Listener Security Configuration
 
 TLS and authentication are configured independently for each Kafka listener.
+The planned default of accepting only TLS 1.3 on Kafka client connections starts in 1.6.0; it is not the 1.4.0 default.
 Supported authentication mechanisms include mTLS, SCRAM-SHA-512, and custom authentication plugins (which can be used for OAuth 2.0 and other protocols).
 Kafka authorization is configured at the cluster level through the broker authorizer, not independently per listener.
 Strimzi supports the `simple` built-in authorization model and `custom` authorizer plugins, that allow users to use their own authorizer implementation.
 
 The Cluster Operator generates listener-specific NetworkPolicy rules; source restrictions require explicit `networkPolicyPeers` configuration per listener.
+Strimzi 1.4.0 rejects Kafka broker configuration options with the `delegation.token.` prefix because delegation tokens are not supported.
 
 ### Goals
 
@@ -263,7 +280,7 @@ The Cluster Operator generates listener-specific NetworkPolicy rules; source res
 
 * Provide a Kubernetes-native way to run Apache Kafka using the operator pattern
 * Automate the deployment, configuration, and lifecycle management of Kafka clusters on Kubernetes
-* Support multiple Kafka versions and provide upgrade paths between them
+* Support multiple Kafka versions and provide upgrade paths between them (Kafka 4.3.0, 4.3.1, 4.3.2, and 4.4.0 in Strimzi 1.4.0; Kafka 4.2.x is no longer supported)
 * Support namespace-scoped deployments with configurable operator watch scope and delegated RBAC
 * Integrate with the broader cloud-native ecosystem including monitoring (Prometheus, Grafana), tracing (OpenTelemetry), packaging (Helm, OLM), authorization (OPA, Keycloak — through `type: custom` authorizer plugins), and others.
 * Provide extensive configurability through custom resources and extensibility through plugin interfaces such as custom authentication, authorization, pod security providers, and the [Gatekeeper plugin system](https://github.com/strimzi/proposals/blob/main/144-Strimzi-Gatekeeper-plugin-system.md) for validating and mutating resources during reconciliation
@@ -327,8 +344,8 @@ For additional context on how these features interact across components, see the
 
 ### Critical
 
-**Configurable internal communication security ([SIP-150](https://github.com/strimzi/proposals/blob/main/150-configurable-security-of-internal-communication.md)) — Early Access in 1.3.0.**
-Communication between Strimzi-managed Kafka cluster components (brokers, controllers, Cluster Operator, Entity Operator, Cruise Control, Kafka Exporter, and Kafka Agent) is configured with TLS encryption and mTLS authentication by default.
+**Configurable internal communication security ([SIP-150](https://github.com/strimzi/proposals/blob/main/150-configurable-security-of-internal-communication.md)) — Early Access.**
+Communication between Strimzi-managed Kafka cluster components (brokers, controllers, Cluster Operator, Entity Operator, Cruise Control, Kafka Exporter, Extra Metrics, and Kafka Agent) is configured with TLS encryption and mTLS authentication by default.
 As of Strimzi 1.3.0 (Early Access — the annotation interface is explicitly subject to change, not recommended for production use), encryption (`tls` or `none`) and authentication (`mtls`, `service-account`, or `none`) can be configured independently via the `strimzi.io/internal-cluster-security` annotation to support service mesh integration or performance optimization in isolated environments.
 This feature applies to Strimzi internal connections only. 
 It does not extend to Kafka Connect or MirrorMaker 2 worker-to-worker communication.
@@ -352,7 +369,7 @@ The roles are separated and scoped by function to reduce unnecessary permissions
 See the [Isolation](#isolation) section for details on the seven ClusterRoles.
 
 **Automatic NetworkPolicy generation.**
-The Cluster Operator generates Kubernetes NetworkPolicy resources for Kafka, Kafka Connect and MirrorMaker 2, Cruise Control, the Entity Operator, and Kafka Exporter.
+The Cluster Operator generates Kubernetes NetworkPolicy resources for Kafka, Kafka Connect and MirrorMaker 2, Cruise Control, the Entity Operator, Kafka Exporter, and Extra Metrics.
 No policy is generated for the Kafka Bridge, the standalone Topic and User Operators, or the Drain Cleaner.
 For Kafka listeners, the generated policies allow connections from all namespaces by default; source restrictions require explicit `networkPolicyPeers` configuration.
 NetworkPolicy generation is enabled by default and can be disabled if the cluster uses an alternative network security mechanism.
@@ -399,13 +416,15 @@ Individual listeners can restrict inbound traffic to specific namespaces or pod 
 
 **FIPS mode.**
 Strimzi supports operation on Kubernetes platforms configured in FIPS mode.
+In 1.4.0, operator and Kafka-based images use UBI 9 Micro and Java 25; the Maven builder also uses UBI 9 Micro.
+Java 25 supports hybrid post-quantum TLS key exchange, but what a connection negotiates depends on both peers' capabilities and configuration.
 When running on a FIPS-enabled host, the underlying Red Hat build of OpenJDK automatically activates FIPS-compliant cryptographic providers.
 Strimzi propagates the `FIPS_MODE` environment variable to all managed pods so that this behaviour can be disabled when needed.
 This does not constitute a product-level FIPS certification and depends on the cryptographic providers supplied by the underlying platform.
 
 **Gatekeeper plugin system ([SIP-144](https://github.com/strimzi/proposals/blob/main/144-Strimzi-Gatekeeper-plugin-system.md)).**
 An extensible plugin system that supports validating and mutating plugins invoked during reconciliation.
-No mandatory or default Gatekeeper plugins ship in Strimzi 1.3.1; both lists are empty.
+No mandatory or default Gatekeeper plugins are enabled in Strimzi 1.4.0.
 Custom plugins are opt-in and are added via the operator classpath and the `STRIMZI_GATEKEEPER_CUSTOM_PLUGINS` configuration.
 
 Custom plugins execute third-party code within the operator process and have access to the Kubernetes API client — they must be treated as trusted code.
@@ -416,6 +435,7 @@ Operators should use trusted plugins and retain appropriate Cluster Operator log
 **Kubernetes ServiceAccount authentication ([SIP-150](https://github.com/strimzi/proposals/blob/main/150-configurable-security-of-internal-communication.md)) — Early Access in 1.3.0.**
 An alternative to mTLS for internal Kafka authentication using short-lived, audience-scoped Kubernetes ServiceAccount tokens via the OAUTHBEARER SASL mechanism.
 Tokens are scoped to a specific Strimzi audience to prevent cross-cluster reuse.
+In 1.4.0, the control-plane and replication listeners also validate the ServiceAccount subject against their respective allowlists; the Kafka Agent checks allowed subjects during token validation as well.
 This authentication mode is available as part of the SIP-150 Early Access feature in 1.3.0, and its configuration interface is subject to change (not recommended for production use now).
 
 **cert-manager integration ([SIP-100](https://github.com/strimzi/proposals/blob/main/100-external-certificate-manager.md)) — Early Access in 1.3.0.**
@@ -430,11 +450,11 @@ Strimzi does not currently hold formal compliance certifications such as PCI-DSS
 The project aligns with industry security practices in the following areas:
 
 * **CNCF Supply Chain Security Best Practices**: Container images are signed using keyless signing with GitHub OIDC via Sigstore. SBOMs are generated using Syft and attached as attestations to container images. Build provenance attestations are generated for builds from `main` and from release branches.
-* **OpenSSF Best Practices**: Strimzi holds a [passing badge at 100%](https://www.bestpractices.dev/en/projects/13184), achieved on 2026-06-12, covering all criteria across basics, change control, reporting, quality, security, and analysis.
+* **OpenSSF Best Practices**: Strimzi achieved the [Silver badge](https://www.bestpractices.dev/en/projects/13184) on 2026-11-17, after achieving Passing on 2026-06-12.
 * **OpenSSF Scorecard**: Actively monitored with results [published on scorecard.dev](https://scorecard.dev/viewer/?uri=github.com/strimzi/strimzi-kafka-operator). The scorecard assessment runs weekly via GitHub Actions.
-* **Vulnerability Scanning**: Snyk scans Maven dependencies and container images on every push to `main`. The Snyk GitHub integration also evaluates pull requests and reports newly introduced dependency risks.
-* **License Compliance**: FOSSA scans Maven dependencies and container images on every push to `main`. The FOSSA GitHub integration also evaluates pull requests for dependency and licensing changes.
-* Both Snyk and FOSSA are also running during release workflow.
+* **Vulnerability Scanning**: Snyk scans Maven dependencies and container images after successful `main` builds from the project repository and during release workflows. The Snyk GitHub integration also evaluates pull requests and reports newly introduced dependency risks.
+* **License Compliance**: FOSSA scans Maven dependencies and container images after successful `main` builds from the project repository and during release workflows. The FOSSA GitHub integration also evaluates pull requests for dependency and licensing changes.
+* **Security Insights and OSPS Baseline**: The repository publishes [Security Insights metadata](https://github.com/strimzi/strimzi-kafka-operator/blob/1.4.0/security-insights.yml) and runs an [OSPS Baseline workflow](https://github.com/strimzi/strimzi-kafka-operator/blob/1.4.0/.github/workflows/osps-baseline.yml).
 
 ## Secure Development Practices
 
@@ -444,11 +464,12 @@ Strimzi uses GitHub Actions for continuous integration and delivery.
 The CI pipeline builds the Java project with Maven, runs unit tests with Surefire, integration tests with Failsafe against Kubernetes environment (Kind), and system tests against multi-node Kubernetes environments (Kind).
 Container images are built for four architectures (`amd64`, `arm64`, `ppc64le`, `s390x`).
 
-All third-party GitHub Actions are pinned by commit SHA to prevent supply chain attacks through compromised action versions.
-Workflow permissions default to `contents: read` and are scoped per job to the minimum required permissions.
+Third-party GitHub Actions are generally pinned by commit SHA to reduce the risk of compromised action versions.
+The OSPS Baseline publisher is deliberately pinned by tag because its publishing service requires that workflow reference.
+Workflow permissions are configured per workflow and narrowed per job where needed.
 
 Static analysis is performed by CodeQL on every push to `main`, on pull requests, and on a weekly schedule.
-Snyk and FOSSA workflows run for every push to `main` and during release workflows.
+Snyk and FOSSA workflows run after successful `main` builds from the project repository and during release workflows.
 Their GitHub integrations also inspect pull requests and provide feedback before changes are merged.
 Snyk results are published through the GitHub code scanning dashboard and their app, while FOSSA reports licensing and dependency-policy findings directly in their app.
 A pre-commit workflow enforces code formatting and linting standards.
@@ -489,28 +510,36 @@ Vulnerabilities in Kafka, Cruise Control, Kafka Exporter or its dependencies mus
 
 ### Incident Response
 
-The incident response process follows a structured workflow: triage of the reported vulnerability, coordination among maintainers to develop and test a fix, publication of a patched release, creation of a GitHub Security Advisory with CVE assignment, and notification to the community through release notes and mailing list announcements.
+The incident response process follows a structured workflow: triage, coordination among maintainers to develop and test a fix, publication of a patched release and a GitHub Security Advisory (with a CVE where assigned), and notification to the community through release notes and mailing list announcements.
 
 ## Appendix
 
 ### Known Issues Over Time
 
-As of 2026-11-10, Strimzi has published five security advisories:
+As of 2026-12-14, the Strimzi Kafka Operator repository has published seven security advisories:
 
-| CVE                                                                                                         | Severity | Description                                                                                                       | Affected Boundary                           |
+| Advisory                                                                                                    | Severity | Description                                                                                                       | Affected Boundary                           |
 |-------------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------------------------------------------------------------------|---------------------------------------------|
 | [CVE-2025-66623](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-xrhh-hx36-485q) | High     | Unrestricted access to all Secrets in the same Kubernetes namespace from Kafka Connect and MirrorMaker 2 operands | Operand Secret RBAC, namespace isolation    |
 | [CVE-2026-27133](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-6x85-j2f7-4xc5) | Medium   | All CAs from CA chain trusted in Kafka Connect and Kafka MirrorMaker 2 target clusters                            | Certificate trust-anchor validation         |
 | [CVE-2026-27134](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-2qwx-rq6j-8r6j) | High     | All CAs from a custom CA chain trusted for mTLS user authentication                                               | Certificate trust-anchor validation         |
 | [CVE-2026-55225](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-mw9r-p8xp-wx96) | High     | Cross-namespace privilege escalation via `Kafka.spec.entityOperator`                                              | Namespace boundary, CR reference validation |
 | [CVE-2026-55226](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-r427-j2h7-wv3m) | Medium   | Unrestricted access to all Secrets within namespace watched by the Topic Operator                                 | Operand Secret RBAC, least privilege        |
+| [GHSA-mh47-7843-39r6](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-mh47-7843-39r6) | Medium | Sensitive Cruise Control API credential information exposed in an error message; fixed in Strimzi 1.4.0 | Credential confidentiality, operator diagnostics |
+| [GHSA-97gx-2h3j-xxp4](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-97gx-2h3j-xxp4) | Medium | Cross-namespace access to the Connect REST API through Connect or MirrorMaker 2 custom resources; fixed in Strimzi 1.4.0 | Namespace isolation, Connect REST API |
 
-All advisories are listed on the [GitHub Security Advisories page](https://github.com/strimzi/strimzi-kafka-operator/security/advisories).
+All seven are listed on the [Kafka Operator advisories page](https://github.com/strimzi/strimzi-kafka-operator/security/advisories).
+Separately, Strimzi 1.4.0 updates Kafka Bridge to 1.3.0, which fixes two Bridge advisories:
+
+| Advisory | Severity | Description | Affected Boundary |
+|----------|----------|-------------|-------------------|
+| [GHSA-g27x-chq5-27gf](https://github.com/strimzi/strimzi-kafka-bridge/security/advisories/GHSA-g27x-chq5-27gf) | Medium | HTTP server TLS private key and certificate logged at startup | Inbound HTTPS identity, workload logs |
+| [GHSA-p9pv-x3wv-xj3r](https://github.com/strimzi/strimzi-kafka-bridge/security/advisories/GHSA-p9pv-x3wv-xj3r) | High | Kafka credentials and TLS private keys logged at startup | Outbound Kafka identity, workload logs |
 
 ### OpenSSF Best Practices
 
-Strimzi holds a passing OpenSSF Best Practices badge at 100% completion, covering all criteria across basics, change control, reporting, quality, security, and analysis.
-The badge was achieved on 2026-06-12.
+Strimzi holds an OpenSSF Best Practices Silver badge, achieved on 2026-11-17.
+The project achieved Passing on 2026-06-12.
 
 Badge: [bestpractices.dev/en/projects/13184](https://www.bestpractices.dev/en/projects/13184)
 
