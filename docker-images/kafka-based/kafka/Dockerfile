@@ -69,19 +69,26 @@ RUN set -ex; \
     rm -f jmx_prometheus_javaagent-${JMX_EXPORTER_VERSION}.jar.sha512;
 
 #####
-# Stage 1: Establish clean ubi9-micro rootfs with its own RPM database
+# Stage 1: Use the Strimzi base image (including its RPM database) as the install root
 #####
-FROM registry.access.redhat.com/ubi9/ubi-micro:latest AS kafka-base
+FROM strimzi/base:latest AS kafka-base
 
 #####
-# Install Kafka-specific runtime tools into the ubi9-micro rootfs using dnf --installroot
+# Install Kafka-specific runtime tools on top of the base rootfs using dnf --installroot.
+# The resulting RPM database lists both the base packages (JDK, ...) and the Kafka tools.
 #####
 FROM registry.access.redhat.com/ubi9/ubi-minimal:latest AS kafka-tools
 
-# Copy the ubi9-micro rootfs (including its RPM database) as the install root
+# tar and findutils are used below to extract the files changed by the installation
+RUN microdnf --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install -y tar findutils \
+    && microdnf clean all
+
+# Copy the base rootfs (including its RPM database) as the install root
 COPY --from=kafka-base / /mnt/rootfs/
 
-RUN microdnf install \
+RUN set -o pipefail \
+    && touch /tmp/before-install \
+    && microdnf install \
         --installroot /mnt/rootfs \
         --noplugins \
         --config /etc/dnf/dnf.conf \
@@ -113,7 +120,15 @@ RUN microdnf install \
         --setopt=cachedir=/var/cache/microdnf \
         --setopt=reposdir=/etc/yum.repos.d \
         --setopt=varsdir=/etc/dnf \
-        clean all
+        clean all \
+    # Keep only the files created or changed by the installation (new packages, scriptlet output and
+    # the updated RPM database), so the final image does not carry a second copy of the base rootfs
+    && mkdir /mnt/changes \
+    && cd /mnt/rootfs \
+    && find . -mindepth 1 \( -path ./dev -o -path ./var/lib/dnf -o -path ./var/cache -o -path ./var/log \) -prune \
+        -o -cnewer /tmp/before-install -print0 \
+        | tar --null --no-recursion -T - -cf - \
+        | tar -xpf - -C /mnt/changes
 
 #####
 # Build the main container image
@@ -136,9 +151,9 @@ LABEL name='kafka' \
     description="Kafka image used by the Strimzi Kafka Operator to run Kafka ${KAFKA_VERSION} clusters."
 
 #####
-# Copy Kafka-specific tools from chroot
+# Copy Kafka-specific tools and the updated RPM database from chroot
 #####
-COPY --from=kafka-tools /mnt/rootfs /
+COPY --from=kafka-tools /mnt/changes /
 
 # Add kafka user with UID 1001
 # The user is in the group 0 to have access to the mounted volumes and storage
