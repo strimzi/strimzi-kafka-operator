@@ -194,10 +194,10 @@ However, any hard goals included in the proposal-specific goals will still be tr
 
 === Migrating from deprecated fields to spec.config
 
-Several properties previously defined as individual fields in `KafkaRebalanceSpec` are now deprecated in API version `v1` and will be removed in API version `v2`.
+Several properties previously defined as individual fields in the `spec` of the `KafkaRebalance` custom resource are now deprecated in API version `v1` and will be removed in API version `v2`.
 These fields are replaced by the `spec.config` map, which uses link:https://github.com/linkedin/cruise-control/wiki/REST-APIs[Cruise Control REST API parameter names^] as keys.
 
-If both a deprecated field and its corresponding `spec.config` key are set, the `spec.config` value takes priority.
+If both a deprecated field and its corresponding `spec.config` key are set, the `spec.config` value takes priority and a warning condition is added to the `KafkaRebalance` custom resource status.
 
 .Deprecated fields and their replacements
 [cols="2m,2m",options="header"]
@@ -240,8 +240,8 @@ If both a deprecated field and its corresponding `spec.config` key are set, the 
 
 |===
 
-The following keys are managed by the operator and must not be set in `spec.config`.
-If specified, they are ignored and a warning is logged: `dryrun`, `json`, `verbose`, `super_verbose`, `brokerid`, `brokerid_and_logdirs`.
+The following keys are managed by the operator and must not be set in `spec.config`: `dryrun`, `json`, `verbose`, `super_verbose`, `brokerid`, `brokerid_and_logdirs`.
+If specified, they are ignored and a warning is logged.
 
 .Example migration from deprecated fields to spec.config
 [source,yaml,subs="attributes+"]

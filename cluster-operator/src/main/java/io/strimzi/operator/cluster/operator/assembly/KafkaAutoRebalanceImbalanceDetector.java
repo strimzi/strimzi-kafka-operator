@@ -238,7 +238,7 @@ public class KafkaAutoRebalanceImbalanceDetector {
                     List<String> goals;
                     if (template.getSpec().getConfig() != null && template.getSpec().getConfig().containsKey("goals")) {
                         String goalsValue = template.getSpec().getConfig().get("goals");
-                        goals = (goalsValue != null && !goalsValue.isEmpty()) ? List.of(goalsValue.split(",")) : List.of();
+                        goals = (goalsValue != null && !goalsValue.isEmpty()) ? Stream.of(goalsValue.split(",")).map(String::trim).toList() : List.of();
                     } else {
                         goals = template.getSpec().getGoals();
                     }

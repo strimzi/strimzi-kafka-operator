@@ -373,8 +373,9 @@ public class KafkaRebalanceAssemblyOperator
             return Map.of();
         }
         Map<String, String> filtered = new HashMap<>(config);
-        for (String forbiddenParameter : FORBIDDEN_PARAMETERS) {
-            if (filtered.remove(forbiddenParameter) != null) {
+        for (String forbiddenParameter : new ArrayList<>(filtered.keySet())) {
+            if (FORBIDDEN_PARAMETERS.contains(forbiddenParameter.toLowerCase(Locale.ENGLISH))) {
+                filtered.remove(forbiddenParameter);
                 LOGGER.warnCr(reconciliation, "The config parameter `{}` is forbidden because it is managed by the operator. "
                     + "The parameter has been ignored.", forbiddenParameter);
             }

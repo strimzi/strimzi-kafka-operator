@@ -8,7 +8,7 @@
 
 * The `KafkaRebalance` custom resource API has been redesigned.
   The new `spec.config` map replaces individual primitive fields (e.g. `goals`, `skipHardGoalCheck`, `replicationThrottle`) for passing Cruise Control REST API parameters.
-  The new `spec.nodes` field replaces the deprecated `brokers` and `moveReplicasOffVolumes` fields.
+  The new `spec.nodes` field where each node specifies a `brokerId` and optionally a list of `volumeIds` which replaces the deprecated `brokers` and `moveReplicasOffVolumes` fields.
   All deprecated fields continue to work during the transition period and will be removed in Strimzi CRD API version v2.
 
 ## 1.4.0

@@ -752,13 +752,17 @@ public class KafkaAutoRebalancingReconciler {
         updateStatus(kafkaAutoRebalanceStatus, state, EMPTY_SCALING_NODES);
     }
 
+    @SuppressWarnings("deprecation")
     private static Set<Integer> brokerIds(KafkaRebalance kafkaRebalance) {
-        if (kafkaRebalance.getSpec().getNodes() == null) {
-            return Set.of();
-        } else {
+        if (kafkaRebalance.getSpec().getNodes() != null) {
             return kafkaRebalance.getSpec().getNodes().stream()
                     .map(RebalanceNode::getBrokerId)
                     .collect(Collectors.toSet());
+        } else if (kafkaRebalance.getSpec().getBrokers() != null) {
+            // Fallback for KafkaRebalance resources created by an older operator using `spec.brokers`
+            return new HashSet<>(kafkaRebalance.getSpec().getBrokers());
+        } else {
+            return Set.of();
         }
     }
 
