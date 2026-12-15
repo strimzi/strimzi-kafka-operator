@@ -35,7 +35,7 @@ public class KafkaRebalanceSpec extends Spec {
      * Config keys that are managed by the operator and must not be set in {@code spec.config}.
      * If set, the operator will filter it at reconciliation time and log a warning.
      */
-    public static final String FORBIDDEN_PREFIXES = "dryrun, json, verbose, super_verbose, brokerid, brokerid_and_logdirs";
+    public static final String FORBIDDEN_PARAMETERS = "dryrun, json, verbose, super_verbose, brokerid, brokerid_and_logdirs";
 
     // rebalancing modes
     private KafkaRebalanceMode mode = KafkaRebalanceMode.FULL;
@@ -92,7 +92,7 @@ public class KafkaRebalanceSpec extends Spec {
     @Description("Cruise Control REST API configuration parameters for tuning the rebalance operation. " +
             "Keys use upstream Cruise Control parameter names (for example, `concurrent_partition_movements_per_broker`, `excluded_topics`, `goals`). " +
             "Values are strings that will be passed directly to the Cruise Control REST API. " +
-            "Parameters managed by the operator (" + FORBIDDEN_PREFIXES + ") are forbidden and will be ignored and a warning will be logged by the operator. " +
+            "Parameters managed by the operator (" + FORBIDDEN_PARAMETERS + ") are forbidden and will be ignored and a warning will be logged by the operator. " +
             "See the [Cruise Control REST API documentation](https://github.com/cruise-control-for-kafka/cruise-control/wiki/Configurations) for available parameters.")
     public Map<String, String> getConfig() {
         return config;
@@ -105,7 +105,7 @@ public class KafkaRebalanceSpec extends Spec {
     @Deprecated
     @DeprecatedProperty(movedToPath = "spec.nodes", removalVersion = "v2")
     @Description("The list of newly added brokers in case of scaling up or the ones to be removed in case of scaling down to use for rebalancing. " +
-            "This list can be used only with rebalancing mode `add-brokers` and `removed-brokers`. It is ignored with `full` mode. " +
+            "This list can be used only with rebalancing mode `add-brokers` and `remove-brokers`. It is ignored with `full` mode. " +
             "This configuration has been deprecated, use `spec.nodes` instead.")
     public List<Integer> getBrokers() {
         return brokers;
