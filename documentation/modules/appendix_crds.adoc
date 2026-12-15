@@ -1918,10 +1918,16 @@ Used in: xref:type-KafkaSpec-{context}[`KafkaSpec`]
 Used in: xref:type-ExtraMetricsSpec-{context}[`ExtraMetricsSpec`]
 
 
-[cols="2,2,3a",options="header"]
-|====
-|Property |Property type |Description
-|====
+This type has no properties. Specify it as an empty object (`{}`).
+
+For example:
+
+[source,yaml]
+----
+# ...
+prometheusEndpoint: {}
+# ...
+----
 
 [id='type-ExtraMetricsTemplate-{context}']
 = `ExtraMetricsTemplate` schema reference
