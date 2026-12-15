@@ -15,6 +15,9 @@ ARG TARGETARCH
 # Copy the ubi9-micro rootfs (including its RPM database) as the install root
 COPY --from=base / /mnt/rootfs/
 
+# The images based on strimzi/base (operator, Kafka, ...) run on ubi9-micro and have no package manager.
+# All their runtime packages are therefore installed here, so that all images share the same rootfs and
+# RPM database, and no image has to install or modify any packages on top of the base image.
 RUN microdnf install \
         --installroot /mnt/rootfs \
         --noplugins \
@@ -34,6 +37,20 @@ RUN microdnf install \
         bash \
         # Required for timezone configuration
         tzdata \
+        # Required to resolve the pod hostname inside scripts
+        hostname \
+        # Required for script utilities (e.g. find)
+        findutils \
+        # Required to unpack Kafka and other archives
+        tar \
+        # Required to decompress .tar.gz archives
+        gzip \
+        # Required to unpack zip archives (e.g. Kafka plugins)
+        unzip \
+        # Required to download files from the internet (e.g. connectors)
+        curl-minimal \
+        # The minimal libcurl for curl-minimal, without the dependencies of the full libcurl (OpenLDAP, libssh, ...)
+        libcurl-minimal \
     && microdnf \
         --installroot /mnt/rootfs \
         --noplugins \

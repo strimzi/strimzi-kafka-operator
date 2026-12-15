@@ -69,68 +69,6 @@ RUN set -ex; \
     rm -f jmx_prometheus_javaagent-${JMX_EXPORTER_VERSION}.jar.sha512;
 
 #####
-# Stage 1: Use the Strimzi base image (including its RPM database) as the install root
-#####
-FROM strimzi/base:latest AS kafka-base
-
-#####
-# Install Kafka-specific runtime tools on top of the base rootfs using dnf --installroot.
-# The resulting RPM database lists both the base packages (JDK, ...) and the Kafka tools.
-#####
-FROM registry.access.redhat.com/ubi9/ubi-minimal:latest AS kafka-tools
-
-# tar and findutils are used below to extract the files changed by the installation
-RUN microdnf --setopt=install_weak_deps=0 --setopt=tsflags=nodocs install -y tar findutils \
-    && microdnf clean all
-
-# Copy the base rootfs (including its RPM database) as the install root
-COPY --from=kafka-base / /mnt/rootfs/
-
-RUN set -o pipefail \
-    && touch /tmp/before-install \
-    && microdnf install \
-        --installroot /mnt/rootfs \
-        --noplugins \
-        --config /etc/dnf/dnf.conf \
-        --setopt=cachedir=/var/cache/microdnf \
-        --setopt=reposdir=/etc/yum.repos.d \
-        --setopt=varsdir=/etc/dnf \
-        --setopt=install_weak_deps=0 \
-        --setopt=tsflags=nodocs \
-        --releasever 9 \
-        -y \
-        # Required for network diagnostics (e.g. netstat)
-        net-tools \
-        # Required to resolve the pod hostname inside scripts
-        hostname \
-        # Required for script utilities (e.g. find)
-        findutils \
-        # Required to unpack Kafka and other archives
-        tar \
-        # Required to decompress .tar.gz archives
-        gzip \
-        # Required to unpack zip archives (e.g. Kafka plugins)
-        unzip \
-        # Required to download files from the internet (e.g. connectors)
-        curl-minimal \
-    && microdnf \
-        --installroot /mnt/rootfs \
-        --noplugins \
-        --config /etc/dnf/dnf.conf \
-        --setopt=cachedir=/var/cache/microdnf \
-        --setopt=reposdir=/etc/yum.repos.d \
-        --setopt=varsdir=/etc/dnf \
-        clean all \
-    # Keep only the files created or changed by the installation (new packages, scriptlet output and
-    # the updated RPM database), so the final image does not carry a second copy of the base rootfs
-    && mkdir /mnt/changes \
-    && cd /mnt/rootfs \
-    && find . -mindepth 1 \( -path ./dev -o -path ./var/lib/dnf -o -path ./var/cache -o -path ./var/log \) -prune \
-        -o -cnewer /tmp/before-install -print0 \
-        | tar --null --no-recursion -T - -cf - \
-        | tar -xpf - -C /mnt/changes
-
-#####
 # Build the main container image
 #####
 FROM strimzi/base:latest
@@ -149,11 +87,6 @@ LABEL name='kafka' \
     release="${strimzi_version}" \
     summary="Kafka ${KAFKA_VERSION} image of the Strimzi Kafka Operator project." \
     description="Kafka image used by the Strimzi Kafka Operator to run Kafka ${KAFKA_VERSION} clusters."
-
-#####
-# Copy Kafka-specific tools and the updated RPM database from chroot
-#####
-COPY --from=kafka-tools /mnt/changes /
 
 # Add kafka user with UID 1001
 # The user is in the group 0 to have access to the mounted volumes and storage
