@@ -2,7 +2,7 @@
 
 ## 1.5.0
 
-* Redesign the `KafkaRebalance` API for extensibility with new `spec.config` and `spec.nodes` fields 
+* Redesign the `KafkaRebalance` API for extensibility with new `spec.config` and `spec.nodes` fields.
 
 ### Major changes, deprecations, and removals
 
