@@ -35,6 +35,18 @@ This separation is most useful when the operator is configured to watch multiple
 Keep everything updated::
 Regularly update Strimzi and the version of Kafka it manages so that you have the latest features, bug fixes, and enhancements.
 
+== Avoiding Kafka cluster naming conflicts
+
+WARNING: Avoid naming a Kafka cluster `strimzi` if the Cluster Operator runs in the same namespace.
+
+Strimzi derives resource names from the Kafka cluster name. For a cluster named `strimzi`, the derived service account name `strimzi-cluster-operator` conflicts with the Cluster Operator's default service account name.
+During reconciliation, the Cluster Operator can delete its own service account, causing it to lose access to the Kubernetes API.
+
+If the Kafka cluster must be named `strimzi`, use one of these workarounds:
+
+* Deploy the Cluster Operator in a different namespace and configure it to watch the namespace that contains the Kafka cluster.
+* Use a different name for the Cluster Operator's service account. For Helm installations, set the `serviceAccount` chart value. If you install using YAML manifests, update the service account name and its references in the Cluster Operator Deployment and RBAC bindings.
+
 == Choosing namespace watch options
 
 [role="_abstract"]
