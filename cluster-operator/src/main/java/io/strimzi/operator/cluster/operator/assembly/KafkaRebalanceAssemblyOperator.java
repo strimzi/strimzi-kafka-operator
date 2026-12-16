@@ -278,15 +278,16 @@ public class KafkaRebalanceAssemblyOperator
         }
 
         if (spec.getBrokers() != null && !spec.getBrokers().isEmpty()) {
+            String message = "The `brokers` field is deprecated and will be removed in API version v2. Use `spec.nodes` instead.";
+            LOGGER.warnCr(reconciliation, message);
+            warnings.add(StatusUtils.buildWarningCondition("DeprecatedField", message));
+
             // Preserve backward compatibility: the deprecated `brokers` field was always
             // ignored in `full` mode, so we continue to ignore it after conversion to `nodes`.
             if (mode == KafkaRebalanceMode.FULL) {
                 LOGGER.warnCr(reconciliation, "The `brokers` field is ignored in `full` mode.");
                 return null;
             }
-            String message = "The `brokers` field is deprecated and will be removed in API version v2. Use `spec.nodes` instead.";
-            LOGGER.warnCr(reconciliation, message);
-            warnings.add(StatusUtils.buildWarningCondition("DeprecatedField", message));
             return spec.getBrokers().stream()
                     .map(id -> new RebalanceNodeBuilder().withBrokerId(id).build())
                     .collect(Collectors.toList());
