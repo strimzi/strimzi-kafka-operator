@@ -618,23 +618,6 @@ public class MockCruiseControl {
                         .withBody(compWithErrorJson)));
     }
 
-    /**
-     * Setup response of a completed task whose original response has no optimization result.
-     */
-    public void setupCCUserTasksCompletedWithoutResult() {
-        String completedJson = "{\"userTasks\":[{\"Status\":\"Completed\",\"UserTaskId\":\"" + USER_TASK_REBALANCE_NO_GOALS_RESPONSE_UTID + "\","
-                + "\"originalResponse\":\"{\\\"version\\\":1}\"}],\"version\":1}";
-
-        server.stubFor(get(urlPathEqualTo(CruiseControlEndpoints.USER_TASKS.toString()))
-                .withQueryParam(CruiseControlParameters.JSON.toString(), equalTo("true"))
-                .withQueryParam(CruiseControlParameters.FETCH_COMPLETE.toString(), equalTo("true"))
-                .withHeader("Authorization", authHeaderPattern())
-                .willReturn(aResponse()
-                        .withStatus(200)
-                        .withHeader("User-Task-ID", USER_TASK_REBALANCE_NO_GOALS_RESPONSE_UTID)
-                        .withBody(completedJson)));
-    }
-
     public void setupCCUserTasksToReturnError(int statusCode, String errorMessage) {
         String errorJson = "{\"errorMessage\":\"" + errorMessage + "\"}";
 

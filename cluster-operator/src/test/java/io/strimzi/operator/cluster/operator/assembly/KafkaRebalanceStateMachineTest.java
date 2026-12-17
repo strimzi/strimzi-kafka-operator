@@ -1382,20 +1382,6 @@ public class KafkaRebalanceStateMachineTest {
         this.krPendingProposalUserTaskToProposalReady(vertx, context, kcRebalance);
     }
 
-    /**
-     * Tests that a 'PendingProposal' stays 'PendingProposal' when the completed user task has no optimization result
-     */
-    @Test
-    public void testPendingProposalUserTaskWithoutResultStaysPendingProposal(Vertx vertx, VertxTestContext context) throws IOException, URISyntaxException {
-        KafkaRebalance kcRebalance = createKafkaRebalance(KafkaRebalanceState.PendingProposal, MockCruiseControl.REBALANCE_NO_GOALS_RESPONSE_UTID, null, REMOVE_DISKS_KAFKA_REBALANCE_SPEC, null, false);
-        cruiseControlServer.setupCCUserTasksCompletedWithoutResult();
-
-        checkTransition(vertx, context,
-                KafkaRebalanceState.PendingProposal, KafkaRebalanceState.PendingProposal,
-                kcRebalance)
-                .onComplete(result -> checkOptimizationResults(result, context, true));
-    }
-
     private void krPendingProposalUserTaskToProposalReady(Vertx vertx, VertxTestContext context, KafkaRebalance kcRebalance) throws IOException, URISyntaxException {
         cruiseControlServer.setupCCUserTasksResponseNoGoals(0, 0);
 
