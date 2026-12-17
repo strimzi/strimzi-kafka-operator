@@ -932,8 +932,10 @@ public class KafkaRebalanceAssemblyOperator
             case IN_EXECUTION:
                 if (dryRun) {
                     // If the returned status has an optimization result then the rebalance proposal is ready.
-                    if (taskStatusJson.has(CruiseControlRebalanceKeys.LOAD_BEFORE_OPTIMIZATION.getKey()) &&
-                            taskStatusJson.has(CruiseControlRebalanceKeys.LOAD_AFTER_OPTIMIZATION.getKey())) {
+                    // The load before the optimization is not checked because a non-verbose response (remove-disks) does not have it.
+                    // The fields are always set on the task status, so a missing one is a JSON null.
+                    if (taskStatusJson.hasNonNull(CruiseControlRebalanceKeys.SUMMARY.getKey()) &&
+                            taskStatusJson.hasNonNull(CruiseControlRebalanceKeys.LOAD_AFTER_OPTIMIZATION.getKey())) {
                         LOGGER.infoCr(reconciliation, "Rebalance ({}) optimization proposal is now ready", sessionId);
                         p.complete(buildRebalanceStatus(kafkaRebalance, sessionId, KafkaRebalanceState.ProposalReady, taskStatusJson, conditions));
                         break;

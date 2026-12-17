@@ -1359,6 +1359,53 @@ public class KafkaRebalanceStateMachineTest {
     }
 
     /**
+     * Tests the transition from 'PendingProposal' to 'ProposalReady' when the proposal comes from the user tasks endpoint
+     *
+     * 1. A KafkaRebalance resource is in the PendingProposal state with the session ID of a Cruise Control user task
+     * 2. The operator checks the user task status via the Cruise Control REST API
+     * 3. The user task is completed and contains the optimization proposal
+     * 4. The KafkaRebalance resource moves to the 'ProposalReady' state
+     */
+    @Test
+    public void testPendingProposalUserTaskToProposalReadyRebalance(Vertx vertx, VertxTestContext context) throws IOException, URISyntaxException {
+        KafkaRebalance kcRebalance = createKafkaRebalance(KafkaRebalanceState.PendingProposal, MockCruiseControl.REBALANCE_NO_GOALS_VERBOSE_RESPONSE_UTID, null, EMPTY_KAFKA_REBALANCE_SPEC, null, false);
+        this.krPendingProposalUserTaskToProposalReady(vertx, context, kcRebalance);
+    }
+
+    /**
+     * See the {@link KafkaRebalanceStateMachineTest#testPendingProposalUserTaskToProposalReadyRebalance} for description.
+     * The remove-disks request is not verbose, so the proposal has no load before the optimization.
+     */
+    @Test
+    public void testPendingProposalUserTaskToProposalReadyRemoveDisks(Vertx vertx, VertxTestContext context) throws IOException, URISyntaxException {
+        KafkaRebalance kcRebalance = createKafkaRebalance(KafkaRebalanceState.PendingProposal, MockCruiseControl.REBALANCE_NO_GOALS_RESPONSE_UTID, null, REMOVE_DISKS_KAFKA_REBALANCE_SPEC, null, false);
+        this.krPendingProposalUserTaskToProposalReady(vertx, context, kcRebalance);
+    }
+
+    /**
+     * Tests that a 'PendingProposal' stays 'PendingProposal' when the completed user task has no optimization result
+     */
+    @Test
+    public void testPendingProposalUserTaskWithoutResultStaysPendingProposal(Vertx vertx, VertxTestContext context) throws IOException, URISyntaxException {
+        KafkaRebalance kcRebalance = createKafkaRebalance(KafkaRebalanceState.PendingProposal, MockCruiseControl.REBALANCE_NO_GOALS_RESPONSE_UTID, null, REMOVE_DISKS_KAFKA_REBALANCE_SPEC, null, false);
+        cruiseControlServer.setupCCUserTasksCompletedWithoutResult();
+
+        checkTransition(vertx, context,
+                KafkaRebalanceState.PendingProposal, KafkaRebalanceState.PendingProposal,
+                kcRebalance)
+                .onComplete(result -> checkOptimizationResults(result, context, true));
+    }
+
+    private void krPendingProposalUserTaskToProposalReady(Vertx vertx, VertxTestContext context, KafkaRebalance kcRebalance) throws IOException, URISyntaxException {
+        cruiseControlServer.setupCCUserTasksResponseNoGoals(0, 0);
+
+        checkTransition(vertx, context,
+                KafkaRebalanceState.PendingProposal, KafkaRebalanceState.ProposalReady,
+                kcRebalance)
+                .onComplete(result -> checkOptimizationResults(result, context, false));
+    }
+
+    /**
      * Tests the transition from 'Stopped' to 'PendingProposal' when refresh
      *
      * 1. A new KafkaRebalance resource is created and annotated with strimzi.io/rebalance=refresh; it is in the Stopped state
