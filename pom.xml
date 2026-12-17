@@ -76,16 +76,16 @@
         <fabric8.openshift-client.version>8.0.0</fabric8.openshift-client.version>
         <fabric8.kubernetes-model.version>8.0.0</fabric8.kubernetes-model.version>
         <fabric8.zjsonpatch.version>8.0.0</fabric8.zjsonpatch.version>
-        <fasterxml.jackson-core.version>2.22.4</fasterxml.jackson-core.version>
-        <fasterxml.jackson-databind.version>2.22.4</fasterxml.jackson-databind.version>
-        <fasterxml.jackson-dataformat.version>2.22.4</fasterxml.jackson-dataformat.version>
-        <fasterxml.jackson-annotations.version>2.22</fasterxml.jackson-annotations.version>
-        <fasterxml.jackson-datatype.version>2.22.4</fasterxml.jackson-datatype.version>
-        <fasterxml.jackson-jaxrs.version>2.22.4</fasterxml.jackson-jaxrs.version>
-        <jackson3-core.version>3.2.4</jackson3-core.version>
-        <jackson3-dataformat.version>3.2.4</jackson3-dataformat.version>
-        <vertx.version>5.2.4</vertx.version>
-        <vertx-junit5.version>5.2.4</vertx-junit5.version>
+        <fasterxml.jackson-core.version>2.23.1</fasterxml.jackson-core.version>
+        <fasterxml.jackson-databind.version>2.23.1</fasterxml.jackson-databind.version>
+        <fasterxml.jackson-dataformat.version>2.23.1</fasterxml.jackson-dataformat.version>
+        <fasterxml.jackson-annotations.version>2.23</fasterxml.jackson-annotations.version>
+        <fasterxml.jackson-datatype.version>2.23.1</fasterxml.jackson-datatype.version>
+        <fasterxml.jackson-jaxrs.version>2.23.1</fasterxml.jackson-jaxrs.version>
+        <jackson3-core.version>3.3.1</jackson3-core.version>
+        <jackson3-dataformat.version>3.3.1</jackson3-dataformat.version>
+        <vertx.version>5.2.5</vertx.version>
+        <vertx-junit5.version>5.2.5</vertx-junit5.version>
         <kafka.version>4.4.0</kafka.version>
         <yammer-metrics.version>2.2.0</yammer-metrics.version>
         <slf4j.version>2.0.17</slf4j.version>
