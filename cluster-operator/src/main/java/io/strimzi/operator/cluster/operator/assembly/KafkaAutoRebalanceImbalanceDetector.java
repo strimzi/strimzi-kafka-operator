@@ -20,6 +20,7 @@ import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.ReconciliationLogger;
 import io.strimzi.operator.common.Util;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.GoalViolationInfo;
 import io.strimzi.operator.common.model.Labels;
@@ -65,12 +66,28 @@ public class KafkaAutoRebalanceImbalanceDetector {
             Reconciliation reconciliation,
             Kafka kafkaCr,
             ResourceOperatorSupplier supplier) {
+        this(reconciliation, kafkaCr, supplier, CruiseControlApiImpl::new);
+    }
+
+    /**
+     * Constructs the imbalance detector with custom Cruise Control API client provider. This is used in tests.
+     *
+     * @param reconciliation                Reconciliation marker
+     * @param kafkaCr                       The Kafka custom resource
+     * @param supplier                      Supplies the operators for different resources
+     * @param cruiseControlClientProvider   Provider of the Cruise Control API client
+     */
+    /* test */ KafkaAutoRebalanceImbalanceDetector(
+            Reconciliation reconciliation,
+            Kafka kafkaCr,
+            ResourceOperatorSupplier supplier,
+            CruiseControlClientProvider cruiseControlClientProvider) {
         this.reconciliation = reconciliation;
         this.kafkaCr = kafkaCr;
         this.secretOperator = supplier.secretOperations;
         this.kafkaRebalanceOperator = supplier.kafkaRebalanceOperator;
         this.configMapOperator = supplier.configMapOperations;
-        this.cruiseControlClientProvider = supplier.cruiseControlClientProvider;
+        this.cruiseControlClientProvider = cruiseControlClientProvider;
     }
 
     /**

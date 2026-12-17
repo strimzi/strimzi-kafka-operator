@@ -48,8 +48,6 @@ import io.strimzi.operator.common.MicrometerMetricsProvider;
 import io.strimzi.operator.common.auth.AuthIdentity;
 import io.strimzi.operator.common.auth.TrustSet;
 import io.strimzi.operator.common.ca.Ca;
-import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
-import io.strimzi.operator.common.cruisecontrol.DefaultCruiseControlClientProvider;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.operator.resource.kubernetes.CertManagerCertificateOperator;
 import io.strimzi.operator.common.operator.resource.kubernetes.CrdOperator;
@@ -368,10 +366,6 @@ public class ResourceUtils {
         return (reconciliation, tlsPemIdentity) -> mockKafkaAgentClient;
     }
 
-    public static CruiseControlClientProvider cruiseControlClientProvider() {
-        return new DefaultCruiseControlClientProvider();
-    }
-
     public static MetricsProvider metricsProvider() {
         return new MicrometerMetricsProvider(new SimpleMeterRegistry());
     }
@@ -411,7 +405,6 @@ public class ResourceUtils {
                 mock(NodeOperator.class),
                 mock(TLSRouteOperator.class),
                 kafkaAgentClientProvider(),
-                mock(CruiseControlClientProvider.class),
                 metricsProvider(),
                 adminClientProvider(),
                 mock(KubernetesRestartEventPublisher.class),

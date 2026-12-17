@@ -180,7 +180,7 @@ public class KafkaUpgradeDowngradeWithKRaftMockTest {
         metadataLevel = new AtomicInteger(metadataVersionToLevel(initialMetadataVersion));
         mockAdminClient(mockAdmin);
         supplier =  new ResourceOperatorSupplier(VertxUtil.asExecutor(vertx.createSharedWorkerExecutor("kubernetes-ops-pool")),
-                client, ResourceUtils.adminClientProvider(mockAdmin), ResourceUtils.kafkaAgentClientProvider(), ResourceUtils.cruiseControlClientProvider(), ResourceUtils.metricsProvider(), PFA);
+                client, ResourceUtils.adminClientProvider(mockAdmin), ResourceUtils.kafkaAgentClientProvider(), ResourceUtils.metricsProvider(), PFA);
 
         podSetController = new StrimziPodSetController(namespace, Labels.EMPTY, supplier.kafkaOperator, supplier.connectOperator, supplier.mirrorMaker2Operator, supplier.strimziPodSetOperator, supplier.podOperations, supplier.metricsProvider, Integer.parseInt(ClusterOperatorConfig.POD_SET_CONTROLLER_WORK_QUEUE_SIZE.defaultValue()));
         podSetController.start();

@@ -48,8 +48,6 @@ import io.strimzi.operator.cluster.operator.resource.kubernetes.TLSRouteOperator
 import io.strimzi.operator.common.AdminClientProvider;
 import io.strimzi.operator.common.DefaultAdminClientProvider;
 import io.strimzi.operator.common.MetricsProvider;
-import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
-import io.strimzi.operator.common.cruisecontrol.DefaultCruiseControlClientProvider;
 import io.strimzi.operator.common.featuregates.FeatureGates;
 import io.strimzi.operator.common.operator.resource.kubernetes.CertManagerCertificateOperator;
 import io.strimzi.operator.common.operator.resource.kubernetes.CrdOperator;
@@ -218,11 +216,6 @@ public class ResourceOperatorSupplier {
     public final KafkaAgentClientProvider kafkaAgentClientProvider;
 
     /**
-     * Cruise Control API client provider
-     */
-    public final CruiseControlClientProvider cruiseControlClientProvider;
-
-    /**
      * Restart Events publisher
      */
     public final KubernetesRestartEventPublisher restartEventsPublisher;
@@ -259,7 +252,6 @@ public class ResourceOperatorSupplier {
             client,
             new DefaultAdminClientProvider(),
             new DefaultKafkaAgentClientProvider(),
-            new DefaultCruiseControlClientProvider(),
             metricsProvider,
             pfa,
             new KubernetesRestartEventPublisher(client, operatorName),
@@ -270,28 +262,25 @@ public class ResourceOperatorSupplier {
     /**
      * Constructor used for tests
      *
-     * @param asyncExecutor               Executor on which the resource operators run their blocking Kubernetes API calls.
-     *                                    Created and configured by the caller (see {@code Main}) so that the configured
-     *                                    operations thread-pool size is applied.
-     * @param client                      Kubernetes Client
-     * @param adminClientProvider         Kafka Admin client provider
-     * @param kafkaAgentClientProvider    Kafka Agent client provider
-     * @param cruiseControlClientProvider Cruise Control API client provider
-     * @param metricsProvider             Metrics provider
-     * @param pfa                         Platform Availability Features
+     * @param asyncExecutor            Executor on which the resource operators run their blocking Kubernetes API calls.
+     *                                 Created and configured by the caller (see {@code Main}) so that the configured
+     *                                 operations thread-pool size is applied.
+     * @param client                   Kubernetes Client
+     * @param adminClientProvider      Kafka Admin client provider
+     * @param kafkaAgentClientProvider Kafka Agent client provider
+     * @param metricsProvider          Metrics provider
+     * @param pfa                      Platform Availability Features
      */
     public ResourceOperatorSupplier(Executor asyncExecutor,
                                     KubernetesClient client,
                                     AdminClientProvider adminClientProvider,
                                     KafkaAgentClientProvider kafkaAgentClientProvider,
-                                    CruiseControlClientProvider cruiseControlClientProvider,
                                     MetricsProvider metricsProvider,
                                     PlatformFeaturesAvailability pfa) {
         this(asyncExecutor,
                 client,
                 adminClientProvider,
                 kafkaAgentClientProvider,
-                cruiseControlClientProvider,
                 metricsProvider,
                 pfa,
                 new KubernetesRestartEventPublisher(client, "operatorName"),
@@ -303,7 +292,6 @@ public class ResourceOperatorSupplier {
                                      KubernetesClient client,
                                      AdminClientProvider adminClientProvider,
                                      KafkaAgentClientProvider kafkaAgentClientProvider,
-                                     CruiseControlClientProvider cruiseControlClientProvider,
                                      MetricsProvider metricsProvider,
                                      PlatformFeaturesAvailability pfa,
                                      KubernetesRestartEventPublisher restartEventPublisher,
@@ -337,7 +325,6 @@ public class ResourceOperatorSupplier {
                 new NodeOperator(asyncExecutor, client),
                 new TLSRouteOperator(asyncExecutor, client),
                 kafkaAgentClientProvider,
-                cruiseControlClientProvider,
                 metricsProvider,
                 adminClientProvider,
                 restartEventPublisher,
@@ -378,7 +365,6 @@ public class ResourceOperatorSupplier {
      * @param nodeOperator                          Node operator
      * @param tlsRouteOperator                      TLSRoute operator
      * @param kafkaAgentClientProvider              Kafka Agent client provider
-     * @param cruiseControlClientProvider           Cruise Control API client provider
      * @param metricsProvider                       Metrics provider
      * @param adminClientProvider                   Kafka Admin client provider
      * @param restartEventsPublisher                Kubernetes Events publisher
@@ -416,7 +402,6 @@ public class ResourceOperatorSupplier {
                                     NodeOperator nodeOperator,
                                     TLSRouteOperator tlsRouteOperator,
                                     KafkaAgentClientProvider kafkaAgentClientProvider,
-                                    CruiseControlClientProvider cruiseControlClientProvider,
                                     MetricsProvider metricsProvider,
                                     AdminClientProvider adminClientProvider,
                                     KubernetesRestartEventPublisher restartEventsPublisher,
@@ -452,7 +437,6 @@ public class ResourceOperatorSupplier {
         this.nodeOperator = nodeOperator;
         this.tlsRouteOperations = tlsRouteOperator;
         this.kafkaAgentClientProvider = kafkaAgentClientProvider;
-        this.cruiseControlClientProvider = cruiseControlClientProvider;
         this.metricsProvider = metricsProvider;
         this.adminClientProvider = adminClientProvider;
         this.restartEventsPublisher = restartEventsPublisher;

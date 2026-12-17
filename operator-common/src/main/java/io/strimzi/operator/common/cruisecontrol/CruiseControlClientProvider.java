@@ -9,13 +9,14 @@ import io.fabric8.kubernetes.api.model.Secret;
 /**
  * Helper interface to pass different Cruise Control API client implementations
  */
+@FunctionalInterface
 public interface CruiseControlClientProvider {
 
     /**
      * Creates an instance of the Cruise Control API client
      *
      * @param idleTimeout           Timeout of the HTTP requests in seconds, or -1 to not set any
-     * @param clusterCaCertSecret   Cluster CA certificate Secret, used to trust the Cruise Control TLS server. Used only
+     * @param clusterCaCertSecret   Secret with the certificates used to trust the Cruise Control TLS server. Used only
      *                              when TLS is enabled (can be null otherwise).
      * @param ccApiSecret           Cruise Control API Secret. Used only when API authentication is enabled (can be null
      *                              otherwise).

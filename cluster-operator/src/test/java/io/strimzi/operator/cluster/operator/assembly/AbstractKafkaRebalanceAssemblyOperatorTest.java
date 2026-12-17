@@ -30,6 +30,7 @@ import io.strimzi.operator.cluster.operator.VertxUtil;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.MockCruiseControl;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.operator.MockCertIssuer;
@@ -143,10 +144,7 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
         }
 
         supplier = new ResourceOperatorSupplier(VertxUtil.asExecutor(vertx.createSharedWorkerExecutor("kubernetes-ops-pool")),
-                client, ResourceUtils.adminClientProvider(), ResourceUtils.kafkaAgentClientProvider(),
-                // Use a short idle timeout for the mocked Cruise Control server
-                (idleTimeout, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled),
-                ResourceUtils.metricsProvider(), PFA);
+                client, ResourceUtils.adminClientProvider(), ResourceUtils.kafkaAgentClientProvider(), ResourceUtils.metricsProvider(), PFA);
 
         // Override to inject mocked cruise control address so real cruise control not required
         krao = createKafkaRebalanceAssemblyOperator(ResourceUtils.dummyClusterOperatorConfig());
@@ -162,7 +160,9 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
     }
 
     protected KafkaRebalanceAssemblyOperator createKafkaRebalanceAssemblyOperator(ClusterOperatorConfig config, int port) {
-        return new KafkaRebalanceAssemblyOperator(vertx, supplier, config, port) {
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) ->
+                new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
+        return new KafkaRebalanceAssemblyOperator(vertx, supplier, config, cruiseControlClientProvider, port) {
             @Override
             public String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return HOST;

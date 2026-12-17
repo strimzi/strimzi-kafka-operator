@@ -23,6 +23,7 @@ import io.strimzi.operator.cluster.ResourceUtils;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.GoalViolationInfo;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlConfigurationParameters;
@@ -42,7 +43,6 @@ import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -401,12 +401,12 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
 
         AtomicReference<Secret> usedApiSecret = new AtomicReference<>();
         AtomicBoolean usedApiAuthEnabled = new AtomicBoolean(true);
-        when(supplier.cruiseControlClientProvider.createCruiseControlClient(anyInt(), any(), any(), anyBoolean(), anyBoolean())).thenAnswer(invocation -> {
-            usedApiSecret.set(invocation.getArgument(2));
-            usedApiAuthEnabled.set(invocation.getArgument(3));
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> {
+            usedApiSecret.set(ccApiSecret);
+            usedApiAuthEnabled.set(apiAuthEnabled);
             return mockApi;
-        });
-        KafkaAutoRebalanceImbalanceDetector detector = new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier);
+        };
+        KafkaAutoRebalanceImbalanceDetector detector = new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier, cruiseControlClientProvider);
 
         GoalViolationInfo result = detector.checkForGoalViolations().toCompletableFuture().join();
 
@@ -426,13 +426,12 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
     }
 
     private KafkaAutoRebalanceImbalanceDetector capturingDetector(Kafka kafka, CruiseControlApi api, AtomicReference<Secret> usedCcSecret, AtomicBoolean usedApiSslEnabled) {
-        when(supplier.cruiseControlClientProvider.createCruiseControlClient(anyInt(), any(), any(), anyBoolean(), anyBoolean())).thenAnswer(invocation -> {
-            usedCcSecret.set(invocation.getArgument(1));
-            usedApiSslEnabled.set(invocation.getArgument(4));
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> {
+            usedCcSecret.set(ccSecret);
+            usedApiSslEnabled.set(apiSslEnabled);
             return api;
-        });
-
-        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
+        };
+        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier, cruiseControlClientProvider) {
             @Override
             protected String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return "localhost";
@@ -460,9 +459,8 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
     }
 
     private KafkaAutoRebalanceImbalanceDetector detectorWithApi(Kafka kafka, CruiseControlApi api) {
-        when(supplier.cruiseControlClientProvider.createCruiseControlClient(anyInt(), any(), any(), anyBoolean(), anyBoolean())).thenReturn(api);
-
-        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> api;
+        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier, cruiseControlClientProvider) {
             @Override
             protected String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return "localhost";

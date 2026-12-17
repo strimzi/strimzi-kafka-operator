@@ -43,6 +43,7 @@ import io.strimzi.operator.common.ReconciliationLogger;
 import io.strimzi.operator.common.cruisecontrol.AbstractRebalanceOptions;
 import io.strimzi.operator.common.cruisecontrol.AddBrokerOptions;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlRebalanceResponse;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlRestException;
@@ -194,12 +195,30 @@ public class KafkaRebalanceAssemblyOperator
                                               ResourceOperatorSupplier supplier, 
                                               ClusterOperatorConfig config,
                                               int cruiseControlPort) {
+        this(vertx, supplier, config, CruiseControlApiImpl::new, cruiseControlPort);
+    }
+
+    /**
+     * Constructs a new KafkaRebalanceAssemblyOperator with custom Cruise Control API client provider and Cruise
+     * Control port. This is used in tests.
+     *
+     * @param vertx The Vertx instance
+     * @param supplier Supplies the operators for different resources
+     * @param config Cluster Operator configuration
+     * @param cruiseControlClientProvider Provider of the Cruise Control API client
+     * @param cruiseControlPort Cruise Control server port
+     */
+    /* test */ KafkaRebalanceAssemblyOperator(Vertx vertx,
+                                              ResourceOperatorSupplier supplier,
+                                              ClusterOperatorConfig config,
+                                              CruiseControlClientProvider cruiseControlClientProvider,
+                                              int cruiseControlPort) {
         super(vertx, KafkaRebalance.RESOURCE_KIND, supplier.kafkaRebalanceOperator, supplier.metricsProvider, null);
         this.kafkaSelector = (config.getCustomResourceSelector() == null || config.getCustomResourceSelector().toMap().isEmpty()) 
             ? null : new LabelSelector(null, config.getCustomResourceSelector().toMap());
         this.kafkaRebalanceOperator = supplier.kafkaRebalanceOperator;
         this.kafkaOperator = supplier.kafkaOperator;
-        this.cruiseControlClientProvider = supplier.cruiseControlClientProvider;
+        this.cruiseControlClientProvider = cruiseControlClientProvider;
         this.configMapOperator = supplier.configMapOperations;
         this.secretOperations = supplier.secretOperations;
         this.cruiseControlPort = cruiseControlPort;
