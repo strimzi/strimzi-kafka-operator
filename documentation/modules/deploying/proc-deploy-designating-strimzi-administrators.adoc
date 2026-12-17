@@ -19,6 +19,13 @@ When you install these roles, they will automatically aggregate (add) these righ
 `strimzi-view` aggregates to the `view` role, and `strimzi-admin` aggregates to the `edit` and `admin` roles.
 Because of the aggregation, you might not need to assign these roles to users who already have similar rights.
 
+IMPORTANT: Installing the `strimzi-view` and `strimzi-admin` cluster roles automatically grants access to Strimzi custom resources to any user or service account that has the `admin`, `edit`, or `view` role, without any additional role binding.
+Users with the `admin` or `edit` role can then create, edit, and delete Strimzi resources, such as `Kafka`, `KafkaConnect`, or `KafkaUser` resources, in the namespaces where they have these roles.
+Because the Strimzi operators act on these custom resources using their own permissions, creating or editing them might also give users secondary access to other resources the operators can access, even if the users do not have direct access to those resources.
+For example, a user might use a custom resource to make the operators create, modify, or read `Secrets`, `ConfigMaps`, or other Kubernetes resources on their behalf.
+This might have wider security implications for your Kubernetes cluster.
+Before installing these roles, review which users have the `admin`, `edit`, and `view` roles and whether they should be allowed to access Strimzi resources.
+
 The following procedure shows how to assign a `strimzi-admin` role that allows non-cluster administrators to manage Strimzi resources.
 
 A system administrator can designate Strimzi administrators after the Cluster Operator is deployed.
