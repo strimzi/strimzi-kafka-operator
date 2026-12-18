@@ -27,6 +27,8 @@ import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.cruisecontrol.AbstractRebalanceOptions;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlRebalanceResponse;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlUserTasksResponse;
 import io.strimzi.operator.common.cruisecontrol.MockCruiseControl;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlEndpoints;
@@ -44,6 +46,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
 import java.io.IOException;
@@ -57,9 +63,13 @@ import java.util.concurrent.CompletableFuture;
 
 import static io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl.HTTP_DEFAULT_IDLE_TIMEOUT_SECONDS;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(VertxExtension.class)
@@ -71,6 +81,7 @@ public class KafkaRebalanceStateMachineTest {
     private static final String CLUSTER_NAME = "kafka-cruise-control-test-cluster";
     private static final String CRUISE_CONTROL_RETRIABLE_CONNECTION_EXCEPTION = "CruiseControlRetriableConnectionException";
     private static final KafkaRebalanceSpec EMPTY_KAFKA_REBALANCE_SPEC = new KafkaRebalanceSpecBuilder().build();
+    private static final JsonMapper JSON_MAPPER = new JsonMapper();
     private static final KafkaRebalanceSpec ADD_BROKER_KAFKA_REBALANCE_SPEC =
             new KafkaRebalanceSpecBuilder()
                     .withMode(KafkaRebalanceMode.ADD_BROKERS)
@@ -186,8 +197,26 @@ public class KafkaRebalanceStateMachineTest {
                                                          KafkaRebalanceState currentState,
                                                          KafkaRebalanceState nextState,
                                                          KafkaRebalance kcRebalance) {
-
         CruiseControlApi client = new CruiseControlApiImpl(HTTP_DEFAULT_IDLE_TIMEOUT_SECONDS, MockCruiseControl.CLUSTER_CA_CERT_SECRET, MockCruiseControl.CC_API_SECRET, true, true);
+        return checkTransition(vertx, context, currentState, nextState, kcRebalance, client);
+    }
+
+    /**
+     *  Checks the expected transition between two states of the Kafka Rebalance operator using the given Cruise Control client.
+     *
+     * @param vertx The vertx test instance.
+     * @param context The test context instance.
+     * @param currentState The current state of the resource before being passed to computeNextStatus.
+     * @param nextState The expected state of the resource after computeNextStatus has been called.
+     * @param kcRebalance The Kafka Rebalance instance that will be returned by the resourceSupplier.
+     * @param client The Cruise Control client used by the operator.
+     * @return A future for the {@link KafkaRebalanceStatus} returned by the {@link KafkaRebalanceAssemblyOperator#computeNextStatus} method
+     */
+    private Future<KafkaRebalanceStatus> checkTransition(Vertx vertx, VertxTestContext context,
+                                                         KafkaRebalanceState currentState,
+                                                         KafkaRebalanceState nextState,
+                                                         KafkaRebalance kcRebalance,
+                                                         CruiseControlApi client) {
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(true);
         ConfigMapOperator mockCmOps = supplier.configMapOperations;
         KafkaRebalanceAssemblyOperator kcrao = new KafkaRebalanceAssemblyOperator(vertx, supplier, ResourceUtils.dummyClusterOperatorConfig(), cruiseControlPort) {
@@ -1389,6 +1418,51 @@ public class KafkaRebalanceStateMachineTest {
                 KafkaRebalanceState.PendingProposal, KafkaRebalanceState.ProposalReady,
                 kcRebalance)
                 .onComplete(result -> checkOptimizationResults(result, context, false));
+    }
+
+    /**
+     * Tests that the KafkaRebalance resource stays in the 'PendingProposal' state when the completed user task
+     * has no summary or no load after the optimization (getUserTaskStatus sets them to JSON null when missing)
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"Status\": \"Completed\", \"summary\": null, \"loadAfterOptimization\": null}",
+        "{\"Status\": \"Completed\", \"summary\": {}, \"loadAfterOptimization\": null}"
+    })
+    public void testPendingProposalUserTaskWithoutProposal(String taskStatusJson, Vertx vertx, VertxTestContext context) {
+        CruiseControlUserTasksResponse response = mock(CruiseControlUserTasksResponse.class);
+        when(response.getJson()).thenReturn(JSON_MAPPER.readTree(taskStatusJson));
+        CruiseControlApi client = mock(CruiseControlApi.class);
+        when(client.getUserTaskStatus(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.completedFuture(response));
+        KafkaRebalance kcRebalance = createKafkaRebalance(KafkaRebalanceState.PendingProposal, MockCruiseControl.REBALANCE_NO_GOALS_RESPONSE_UTID, null, EMPTY_KAFKA_REBALANCE_SPEC, null, false);
+
+        checkTransition(vertx, context,
+                KafkaRebalanceState.PendingProposal, KafkaRebalanceState.PendingProposal,
+                kcRebalance, client)
+                .onComplete(result -> defaultStatusHandler(result, context));
+    }
+
+    /**
+     * Tests that requesting a proposal fails when the Cruise Control response has no JSON, no summary
+     * or no load after the optimization
+     */
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"{}", "{\"summary\": {}}"})
+    public void testPendingProposalWithoutProposalInResponse(String rebalanceJson, Vertx vertx, VertxTestContext context) {
+        CruiseControlRebalanceResponse response = mock(CruiseControlRebalanceResponse.class);
+        when(response.getJson()).thenReturn(rebalanceJson == null ? null : JSON_MAPPER.readTree(rebalanceJson));
+        CruiseControlApi client = mock(CruiseControlApi.class);
+        when(client.rebalance(any(), any(), anyInt(), any(), any())).thenReturn(CompletableFuture.completedFuture(response));
+        KafkaRebalance kcRebalance = createKafkaRebalance(KafkaRebalanceState.PendingProposal, null, null, EMPTY_KAFKA_REBALANCE_SPEC, null, false);
+
+        checkTransition(vertx, context,
+                KafkaRebalanceState.PendingProposal, KafkaRebalanceState.ProposalReady,
+                kcRebalance, client)
+                .onComplete(context.failing(e -> context.verify(() -> {
+                    assertThat(e.getMessage(), containsString("Rebalance returned unknown response"));
+                    context.completeNow();
+                })));
     }
 
     /**
