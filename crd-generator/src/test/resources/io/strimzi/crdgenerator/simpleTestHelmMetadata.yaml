@@ -620,6 +620,9 @@ spec:
             type: object
           external:
             type: string
+          emptyType:
+            type: object
+            description: Example of a property with an empty type.
         oneOf:
         - properties:
             either: {}
@@ -1230,6 +1233,9 @@ spec:
             type: object
           external:
             type: string
+          emptyType:
+            type: object
+            description: Example of a property with an empty type.
         oneOf:
         - properties:
             either: {}
