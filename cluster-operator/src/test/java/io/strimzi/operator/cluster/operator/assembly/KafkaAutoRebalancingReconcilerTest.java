@@ -293,7 +293,7 @@ public class KafkaAutoRebalancingReconcilerTest {
     @Test
     public void testAutoRebalanceOnImbalanceTemplateValidationFailure() {
         KafkaAutoRebalanceImbalanceDetector det = mockImbalanceDetector(FIXABLE_VIOLATION);
-        when(det.validateTemplateGoals(any())).thenReturn(CompletableFuture.completedFuture(List.of("RackAwareGoal")));
+        when(det.findMissingAnomalyDetectionGoals(any())).thenReturn(CompletableFuture.completedFuture(List.of("RackAwareGoal")));
 
         Kafka kafka = new KafkaBuilder(buildKafkaWithAutoRebalance(KafkaAutoRebalanceState.Idle, KafkaAutoRebalanceMode.IMBALANCE))
                 .editSpec()
@@ -476,7 +476,7 @@ public class KafkaAutoRebalancingReconcilerTest {
         when(imbalanceDetector.checkForGoalViolations()).thenReturn(CompletableFuture.completedFuture(violation));
         when(imbalanceDetector.shouldTriggerRebalance(any())).thenReturn(CompletableFuture.completedFuture(true));
         when(imbalanceDetector.isInMaintenanceWindow()).thenReturn(true);
-        when(imbalanceDetector.validateTemplateGoals(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
+        when(imbalanceDetector.findMissingAnomalyDetectionGoals(any())).thenReturn(CompletableFuture.completedFuture(List.of()));
         return imbalanceDetector;
     }
 

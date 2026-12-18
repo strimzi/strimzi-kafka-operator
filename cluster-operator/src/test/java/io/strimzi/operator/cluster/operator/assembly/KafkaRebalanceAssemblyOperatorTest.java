@@ -15,7 +15,6 @@ import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.CruiseControlResources;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListenerBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
-import io.strimzi.api.kafka.model.rebalance.BrokerAndVolumeIdsBuilder;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalance;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceAnnotation;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceBuilder;
@@ -24,6 +23,7 @@ import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceSpec;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceSpecBuilder;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceState;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceStatus;
+import io.strimzi.api.kafka.model.rebalance.RebalanceNodeBuilder;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.KafkaVersionTestUtils;
 import io.strimzi.operator.cluster.ResourceUtils;
@@ -37,6 +37,7 @@ import io.strimzi.operator.common.model.InvalidResourceException;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlConfigurationParameters;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlEndpoints;
+import io.strimzi.operator.common.model.cruisecontrol.CruiseControlParameters;
 import io.strimzi.test.ReadWriteUtils;
 import io.strimzi.test.TestUtils;
 import io.vertx.core.Vertx;
@@ -47,6 +48,7 @@ import io.vertx.junit5.VertxTestContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
@@ -81,7 +83,7 @@ public class KafkaRebalanceAssemblyOperatorTest extends AbstractKafkaRebalanceAs
             new KafkaRebalanceSpecBuilder()
                     .withMode(KafkaRebalanceMode.REMOVE_DISKS)
                     .withMoveReplicasOffVolumes(
-                            new BrokerAndVolumeIdsBuilder()
+                            new RebalanceNodeBuilder()
                                     .withBrokerId(0)
                                     .withVolumeIds(1)
                                     .build())
@@ -1305,7 +1307,7 @@ public class KafkaRebalanceAssemblyOperatorTest extends AbstractKafkaRebalanceAs
                     // the resource moved from New to NotReady due to validation error
                     assertState(context, client, namespace, kr.getMetadata().getName(),
                             KafkaRebalanceState.NotReady, IllegalArgumentException.class,
-                            "The goals list should be empty when using the `rebalanceDisk: true` configuration for intra-broker disk balancing");
+                            "The goals list should be empty when using the `rebalance_disk: true` configuration for intra-broker disk balancing");
                     checkpoint.flag();
                 })));
     }
@@ -2037,5 +2039,22 @@ public class KafkaRebalanceAssemblyOperatorTest extends AbstractKafkaRebalanceAs
             Condition condition = KafkaRebalanceUtils.rebalanceStateCondition(kafkaRebalance.getStatus());
             assertThat(condition, StateMatchers.hasStateInCondition(state, reason, message));
         });
+    }
+
+    @Test
+    public void testForbiddenConfigKeysFiltered(Vertx vertx) {
+        KafkaRebalanceSpec spec = new KafkaRebalanceSpecBuilder()
+                .withConfig(Map.of(
+                        CruiseControlParameters.DRY_RUN.toString(), "true",
+                        CruiseControlParameters.EXCLUDED_TOPICS.toString(), "my-topic"
+                ))
+                .build();
+
+        var options = new KafkaRebalanceAssemblyOperator(vertx, ResourceUtils.supplierWithMocks(true), ResourceUtils.dummyClusterOperatorConfig())
+                .convertRebalanceSpecToRebalanceOptions(new Reconciliation("test", KafkaRebalance.RESOURCE_KIND, namespace, RESOURCE_NAME), spec, new ArrayList<>())
+                .build();
+
+        assertThat(options.getConfig().containsKey(CruiseControlParameters.DRY_RUN.toString()), is(false));
+        assertThat(options.getConfig().get(CruiseControlParameters.EXCLUDED_TOPICS.toString()), is("my-topic"));
     }
 }

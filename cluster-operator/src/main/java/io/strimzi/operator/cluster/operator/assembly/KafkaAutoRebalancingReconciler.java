@@ -21,6 +21,8 @@ import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceBuilder;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceList;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceMode;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceState;
+import io.strimzi.api.kafka.model.rebalance.RebalanceNode;
+import io.strimzi.api.kafka.model.rebalance.RebalanceNodeBuilder;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.ReconciliationLogger;
@@ -141,7 +143,7 @@ public class KafkaAutoRebalancingReconciler {
         }
 
         CompletionStage<List<String>> templateValidation = imbalanceConfig.getTemplate() != null
-                ? imbalanceDetector.validateTemplateGoals(imbalanceConfig.getTemplate().getName())
+                ? imbalanceDetector.findMissingAnomalyDetectionGoals(imbalanceConfig.getTemplate().getName())
                 : CompletableFuture.completedFuture(List.of());
 
         return templateValidation
@@ -281,7 +283,7 @@ public class KafkaAutoRebalancingReconciler {
 
                             // If different ...
                             if (!scalingNodes.blocked().isEmpty() &&
-                                    !scalingNodes.blocked().equals(kafkaRebalance.getSpec().getBrokers().stream().collect(Collectors.toSet()))) {
+                                    !scalingNodes.blocked().equals(brokerIds(kafkaRebalance))) {
                                 // start the rebalancing and stay in RebalanceOnScaleDown
                                 return refreshKafkaRebalance(kafkaRebalance, scalingNodes.blocked().stream().toList())
                                         .thenCompose(v -> {
@@ -324,7 +326,7 @@ public class KafkaAutoRebalancingReconciler {
 
                             // If different ...
                             if (!scalingNodes.blocked().isEmpty() &&
-                                    !scalingNodes.blocked().equals(kafkaRebalance.getSpec().getBrokers().stream().collect(Collectors.toSet()))) {
+                                    !scalingNodes.blocked().equals(brokerIds(kafkaRebalance))) {
                                 // update the corresponding KafkaRebalance in order to take into account the updated
                                 // brokers list and refresh it by applying the strimzi.io/rebalance: refresh annotation. Stay in RebalanceOnScaleDown.
                                 return refreshKafkaRebalance(kafkaRebalance, scalingNodes.blocked().stream().toList())
@@ -384,7 +386,7 @@ public class KafkaAutoRebalancingReconciler {
                             } else {
                                 // If no queued rebalancing scale down, check if Kafka.status.autoRebalance.modes[add-brokers].brokers was updated
                                 // compared to the current running rebalancing scale up.
-                                if (!scalingNodes.added().equals(kafkaRebalance.getSpec().getBrokers().stream().collect(Collectors.toSet()))) {
+                                if (!scalingNodes.added().equals(brokerIds(kafkaRebalance))) {
                                     // If different, update the corresponding KafkaRebalance in order to take into account the updated brokers list
                                     // and refresh it by applying the strimzi.io/rebalance: refresh annotation. Stay in RebalanceOnScaleUp.
                                     return refreshKafkaRebalance(kafkaRebalance, scalingNodes.added().stream().toList())
@@ -439,7 +441,7 @@ public class KafkaAutoRebalancingReconciler {
                             } else {
                                 // If no queued rebalancing scale down, check if Kafka.status.autoRebalance.modes[add-brokers].brokers was updated
                                 // compared to the current running rebalancing scale up
-                                if (!scalingNodes.added().equals(kafkaRebalance.getSpec().getBrokers().stream().collect(Collectors.toSet()))) {
+                                if (!scalingNodes.added().equals(brokerIds(kafkaRebalance))) {
                                     // If different, update the corresponding KafkaRebalance in order to take into account the updated brokers list
                                     // and refresh it by applying the strimzi.io/rebalance: refresh annotation. Stay in RebalanceOnScaleUp.
                                     return refreshKafkaRebalance(kafkaRebalance, scalingNodes.added().stream().toList())
@@ -454,7 +456,7 @@ public class KafkaAutoRebalancingReconciler {
                             }
                         case NotReady:
                             // If NotReady but there is a new scale-up request, it could be Cruise Control not rolled yet and we can refresh to retry
-                            if (!scalingNodes.added().equals(kafkaRebalance.getSpec().getBrokers().stream().collect(Collectors.toSet()))) {
+                            if (!scalingNodes.added().equals(brokerIds(kafkaRebalance))) {
                                 // If different, update the corresponding KafkaRebalance in order to take into account the updated brokers list
                                 // and refresh it by applying the strimzi.io/rebalance: refresh annotation. Stay in RebalanceOnScaleUp.
                                 return refreshKafkaRebalance(kafkaRebalance, scalingNodes.added().stream().toList())
@@ -562,12 +564,12 @@ public class KafkaAutoRebalancingReconciler {
             builder.withSpec(kafkaRebalanceTemplate.getSpec())
                     .editSpec()
                         .withMode(kafkaRebalanceMode)
-                        .withBrokers(brokers)
+                        .withNodes(brokerIdsToNodes(brokers))
                     .endSpec();
         } else {
             builder.withNewSpec()
                         .withMode(kafkaRebalanceMode)
-                        .withBrokers(brokers)
+                        .withNodes(brokerIdsToNodes(brokers))
                     .endSpec();
         }
         return builder.build();
@@ -594,7 +596,7 @@ public class KafkaAutoRebalancingReconciler {
                     .addToAnnotations(Map.of(ANNO_STRIMZI_IO_REBALANCE, KafkaRebalanceAnnotation.refresh.toString()))
                 .endMetadata()
                 .editSpec()
-                    .withBrokers(brokers)
+                    .withNodes(brokerIdsToNodes(brokers))
                 .endSpec()
                 .build();
         return kafkaRebalanceOperator.patchAsync(reconciliation, kafkaRebalancePatched)
@@ -748,6 +750,30 @@ public class KafkaAutoRebalancingReconciler {
 
     private void updateStatus(KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus, KafkaAutoRebalanceState state) {
         updateStatus(kafkaAutoRebalanceStatus, state, EMPTY_SCALING_NODES);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Set<Integer> brokerIds(KafkaRebalance kafkaRebalance) {
+        if (kafkaRebalance.getSpec().getNodes() != null) {
+            return kafkaRebalance.getSpec().getNodes().stream()
+                    .map(RebalanceNode::getBrokerId)
+                    .collect(Collectors.toSet());
+        } else if (kafkaRebalance.getSpec().getBrokers() != null) {
+            // Fallback for KafkaRebalance resources created by an older operator using `spec.brokers`
+            return new HashSet<>(kafkaRebalance.getSpec().getBrokers());
+        } else {
+            return Set.of();
+        }
+    }
+
+    private static List<RebalanceNode> brokerIdsToNodes(List<Integer> brokerIds) {
+        if (brokerIds == null) {
+            return null;
+        } else {
+            return brokerIds.stream()
+                    .map(id -> new RebalanceNodeBuilder().withBrokerId(id).build())
+                    .collect(Collectors.toList());
+        }
     }
 
     /**

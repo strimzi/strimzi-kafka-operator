@@ -29,6 +29,7 @@ import io.strimzi.operator.common.operator.resource.kubernetes.SecretOperator;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -219,14 +220,14 @@ public class KafkaAutoRebalanceImbalanceDetector {
     }
 
     /**
-     * Validates that the template goals are a superset of the anomaly detection goals.
+     * Finds anomaly detection goals that are missing from the template's goal list.
      * Every anomaly detection goal must be present in the template so that the resulting
      * rebalance proposal actually addresses the detected violations.
      *
-     * @param templateName  Name of the KafkaRebalance template to validate
-     * @return CompletionStage with the list of missing goals - empty list means validation passed
+     * @param templateName  Name of the KafkaRebalance template to check
+     * @return CompletionStage with the list of missing goals - empty list means that all goals are covered
      */
-    public CompletionStage<List<String>> validateTemplateGoals(String templateName) {
+    public CompletionStage<List<String>> findMissingAnomalyDetectionGoals(String templateName) {
         return kafkaRebalanceOperator.getAsync(reconciliation.namespace(), templateName)
                 .thenApply(template -> {
                     if (template == null) {
@@ -234,13 +235,20 @@ public class KafkaAutoRebalanceImbalanceDetector {
                         return List.<String>of();
                     }
 
-                    if (template.getSpec().getGoals() == null || template.getSpec().getGoals().isEmpty()) {
+                    Map<String, String> resolvedConfig = KafkaRebalanceSpecConversion.resolveConfig(reconciliation, template.getSpec(), new ArrayList<>());
+                    List<String> goals = Stream.of(resolvedConfig.getOrDefault("goals", "").split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .toList();
+
+                    // When no goals are configured, the template uses CC's default goals which include all anomaly detection goals
+                    if (goals.isEmpty()) {
                         return List.<String>of();
                     }
 
                     List<String> anomalyDetectionGoals = getAnomalyDetectionGoals();
 
-                    Set<String> templateGoals = template.getSpec().getGoals().stream()
+                    Set<String> templateGoals = goals.stream()
                             .map(this::extractGoalShortName)
                             .collect(Collectors.toSet());
 
