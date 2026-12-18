@@ -605,6 +605,8 @@ spec:
             type: object
           external:
             type: string
+          emptyType:
+            type: object
         oneOf:
         - properties:
             either: {}
@@ -1209,6 +1211,8 @@ spec:
             type: object
           external:
             type: string
+          emptyType:
+            type: object
         oneOf:
         - properties:
             either: {}

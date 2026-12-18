@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -125,28 +125,34 @@ class DocGenerator {
         Crd crd = crdClass.getAnnotation(Crd.class);
         appendAnchor(crdClass);
         appendHeading("`" + crd.spec().names().kind() + "`");
-        appendCommonTypeDoc(crd, crdClass);
+        appendCommonTypeDoc(crd, crdClass, null);
     }
 
-    private void appendedNestedTypeDoc(Crd crd, Class<?> cls) throws IOException {
+    private void appendNestedTypeDoc(Crd crd, Class<?> cls, Property parentProperty) throws IOException {
         appendAnchor(cls);
         appendHeading("`" + cls.getSimpleName() + "`");
-        appendCommonTypeDoc(crd, cls);
+        appendCommonTypeDoc(crd, cls, parentProperty);
     }
 
-    private void appendCommonTypeDoc(Crd crd, Class<?> cls) throws IOException {
+    private void appendCommonTypeDoc(Crd crd, Class<?> cls, Property parentProperty) throws IOException {
         appendTypeDeprecation(crd, cls);
         appendUsedIn(crd, cls);
         appendDescription(cls);
         appendDiscriminator(crd, cls);
-    
+
+        Map<String, Property> typeProperties = properties(crApiVersion, cls);
+        if (typeProperties.isEmpty()) {
+            appendEmptyTypeDoc(cls, parentProperty);
+            return;
+        }
+
         out.append("[cols=\"2,2,3a\",options=\"header\"]").append(NL);
         out.append("|====").append(NL);
         out.append("|Property |Property type |Description").append(NL);
     
-        LinkedHashSet<Class<?>> types = new LinkedHashSet<>();
+        Map<Class<?>, Property> types = new LinkedHashMap<>();
     
-        for (Map.Entry<String, Property> entry : properties(crApiVersion, cls).entrySet()) {
+        for (Map.Entry<String, Property> entry : typeProperties.entrySet()) {
             String propertyName = entry.getKey();
             final Property property = entry.getValue();
             PropertyType propertyType = property.getType();
@@ -173,7 +179,7 @@ class DocGenerator {
                 && !Schema.isJsonScalarType(documentedType)
                 && !documentedType.equals(Map.class)
                 && !documentedType.equals(Object.class)) {
-                types.add(documentedType);
+                types.putIfAbsent(documentedType, property);
             }
         
             // Add the property description
@@ -186,6 +192,26 @@ class DocGenerator {
     
         appendNestedTypes(crd, types);
     }    
+
+    private void appendEmptyTypeDoc(Class<?> cls, Property parentProperty) throws IOException {
+        if (discriminator(cls.getSuperclass()) != null) {
+            out.append(NL).append("This type has no properties other than the discriminator.").append(NL).append(NL);
+            return;
+        }
+
+        out.append("This type has no properties. Specify it as an empty object (`{}`).").append(NL).append(NL);
+        if (parentProperty != null) {
+            int arrayDimension = parentProperty.getType().arrayDimension();
+            out.append("For example:").append(NL).append(NL);
+            out.append("[source,yaml]").append(NL);
+            out.append("----").append(NL);
+            out.append("# ...").append(NL);
+            out.append(parentProperty.getName()).append(": ")
+                    .append("[".repeat(arrayDimension)).append("{}").append("]".repeat(arrayDimension)).append(NL);
+            out.append("# ...").append(NL);
+            out.append("----").append(NL).append(NL);
+        }
+    }
 
     /**
      * Sets warning message for deprecated fields
@@ -275,11 +301,11 @@ class DocGenerator {
         numErrors++;
     }
 
-    private void appendNestedTypes(Crd crd, LinkedHashSet<Class<?>> types) throws IOException {
-        for (Class<?> type : types) {
-            for (Class<?> t2 : subtypesOrSelf(type)) {
+    private void appendNestedTypes(Crd crd, Map<Class<?>, Property> types) throws IOException {
+        for (Map.Entry<Class<?>, Property> type : types.entrySet()) {
+            for (Class<?> t2 : subtypesOrSelf(type.getKey())) {
                 if (!documentedTypes.contains(t2)) {
-                    appendedNestedTypeDoc(crd, t2);
+                    appendNestedTypeDoc(crd, t2, type.getValue());
                     this.documentedTypes.add(t2);
                 }
             }
