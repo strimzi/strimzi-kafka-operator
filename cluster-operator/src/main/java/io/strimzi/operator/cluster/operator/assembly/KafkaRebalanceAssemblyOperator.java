@@ -1330,9 +1330,10 @@ public class KafkaRebalanceAssemblyOperator
             }
         }
 
-        if (response.getJson() != null && response.getJson().has(CruiseControlRebalanceKeys.SUMMARY.getKey())) {
-            // If there is enough data and the proposal is complete (the response has the "summary" key) then we move
-            // to ProposalReady for a dry run or to the Rebalancing state for a full run
+        if (response.getJson() != null && response.getJson().hasNonNull(CruiseControlRebalanceKeys.SUMMARY.getKey()) &&
+                response.getJson().hasNonNull(CruiseControlRebalanceKeys.LOAD_AFTER_OPTIMIZATION.getKey())) {
+            // If there is enough data and the proposal is complete (the response has the "summary" and "loadAfterOptimization" keys)
+            // then we move to ProposalReady for a dry run or to the Rebalancing state for a full run
             KafkaRebalanceState ready = dryrun ? KafkaRebalanceState.ProposalReady : KafkaRebalanceState.Rebalancing;
             return buildRebalanceStatus(kafkaRebalance, response.getUserTaskId(), ready, response.getJson(), StatusUtils.validate(reconciliation, kafkaRebalance));
         } else {
