@@ -652,7 +652,13 @@ public class KafkaRoller {
             try {
                 brokerConfig = brokerConfig(nodeRef);
             } catch (ForceableProblem e) {
-                if (restartContext.backOff.done()) {
+                if (e.getCause() instanceof SslAuthenticationException) {
+                    // TLS auth failure (e.g. expired cert) won't recover on retry, roll now
+                    LOGGER.infoCr(reconciliation, "Pod {} needs to be restarted, because TLS authentication to the broker failed", nodeRef);
+                    reasonToRestartPod.add(RestartReason.POD_UNRESPONSIVE);
+                    markRestartContextWithForceRestart(restartContext);
+                    return;
+                } else if (restartContext.backOff.done()) {
                     needsRestart = true;
                     brokerConfig = null;
                 } else {
