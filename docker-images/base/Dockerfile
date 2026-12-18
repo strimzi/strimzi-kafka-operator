@@ -37,6 +37,8 @@ RUN microdnf install \
         bash \
         # Required for timezone configuration
         tzdata \
+        # Required for network diagnostics (e.g. netstat)
+        net-tools \
         # Required to resolve the pod hostname inside scripts
         hostname \
         # Required for script utilities (e.g. find)
