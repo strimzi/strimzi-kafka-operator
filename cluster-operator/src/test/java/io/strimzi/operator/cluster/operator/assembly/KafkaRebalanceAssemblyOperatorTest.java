@@ -30,8 +30,8 @@ import io.strimzi.operator.cluster.ResourceUtils;
 import io.strimzi.operator.cluster.model.NoSuchResourceException;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.Reconciliation;
-import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.MockCruiseControl;
 import io.strimzi.operator.common.model.InvalidResourceException;
 import io.strimzi.operator.common.model.Labels;
@@ -157,17 +157,15 @@ public class KafkaRebalanceAssemblyOperatorTest extends AbstractKafkaRebalanceAs
 
         AtomicReference<Secret> usedClusterCaCertSecret = new AtomicReference<>();
         AtomicBoolean usedApiSslEnabled = new AtomicBoolean(true);
-        KafkaRebalanceAssemblyOperator httpKrao = new KafkaRebalanceAssemblyOperator(vertx, supplier, ResourceUtils.dummyClusterOperatorConfig(), httpPort) {
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> {
+            usedClusterCaCertSecret.set(clusterCaCertSecret);
+            usedApiSslEnabled.set(apiSslEnabled);
+            return new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
+        };
+        KafkaRebalanceAssemblyOperator httpKrao = new KafkaRebalanceAssemblyOperator(vertx, supplier, ResourceUtils.dummyClusterOperatorConfig(), cruiseControlClientProvider, httpPort) {
             @Override
             public String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return HOST;
-            }
-
-            @Override
-            public CruiseControlApi cruiseControlClientProvider(Secret clusterCaCertSecret, Secret ccApiSecret, boolean apiAuthEnabled, boolean apiSslEnabled) {
-                usedClusterCaCertSecret.set(clusterCaCertSecret);
-                usedApiSslEnabled.set(apiSslEnabled);
-                return new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
             }
         };
 
@@ -219,17 +217,15 @@ public class KafkaRebalanceAssemblyOperatorTest extends AbstractKafkaRebalanceAs
 
         AtomicReference<Secret> usedApiSecret = new AtomicReference<>();
         AtomicBoolean usedApiAuthEnabled = new AtomicBoolean(true);
-        KafkaRebalanceAssemblyOperator httpKrao = new KafkaRebalanceAssemblyOperator(vertx, supplier, ResourceUtils.dummyClusterOperatorConfig(), httpPort) {
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> {
+            usedApiSecret.set(ccApiSecret);
+            usedApiAuthEnabled.set(apiAuthEnabled);
+            return new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
+        };
+        KafkaRebalanceAssemblyOperator httpKrao = new KafkaRebalanceAssemblyOperator(vertx, supplier, ResourceUtils.dummyClusterOperatorConfig(), cruiseControlClientProvider, httpPort) {
             @Override
             public String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return HOST;
-            }
-
-            @Override
-            public CruiseControlApi cruiseControlClientProvider(Secret clusterCaCertSecret, Secret ccApiSecret, boolean apiAuthEnabled, boolean apiSslEnabled) {
-                usedApiSecret.set(ccApiSecret);
-                usedApiAuthEnabled.set(apiAuthEnabled);
-                return new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
             }
         };
 

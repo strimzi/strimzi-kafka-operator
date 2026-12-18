@@ -29,8 +29,8 @@ import io.strimzi.operator.cluster.ResourceUtils;
 import io.strimzi.operator.cluster.operator.VertxUtil;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.common.Annotations;
-import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.MockCruiseControl;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.operator.MockCertIssuer;
@@ -160,15 +160,12 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
     }
 
     protected KafkaRebalanceAssemblyOperator createKafkaRebalanceAssemblyOperator(ClusterOperatorConfig config, int port) {
-        return new KafkaRebalanceAssemblyOperator(vertx, supplier, config, port) {
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) ->
+                new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
+        return new KafkaRebalanceAssemblyOperator(vertx, supplier, config, cruiseControlClientProvider, port) {
             @Override
             public String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return HOST;
-            }
-
-            @Override
-            public CruiseControlApi cruiseControlClientProvider(Secret clusterCaCertSecret, Secret ccApiSecret, boolean apiAuthEnabled, boolean apiSslEnabled) {
-                return new CruiseControlApiImpl(1, clusterCaCertSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled);
             }
         };
     }
