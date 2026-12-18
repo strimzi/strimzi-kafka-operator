@@ -37,6 +37,7 @@ import io.strimzi.operator.common.model.InvalidResourceException;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlConfigurationParameters;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlEndpoints;
+import io.strimzi.operator.common.model.cruisecontrol.CruiseControlParameters;
 import io.strimzi.test.ReadWriteUtils;
 import io.strimzi.test.TestUtils;
 import io.vertx.core.Vertx;
@@ -47,6 +48,7 @@ import io.vertx.junit5.VertxTestContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
@@ -2037,5 +2039,22 @@ public class KafkaRebalanceAssemblyOperatorTest extends AbstractKafkaRebalanceAs
             Condition condition = KafkaRebalanceUtils.rebalanceStateCondition(kafkaRebalance.getStatus());
             assertThat(condition, StateMatchers.hasStateInCondition(state, reason, message));
         });
+    }
+
+    @Test
+    public void testForbiddenConfigKeysFiltered(Vertx vertx) {
+        KafkaRebalanceSpec spec = new KafkaRebalanceSpecBuilder()
+                .withConfig(Map.of(
+                        CruiseControlParameters.DRY_RUN.toString(), "true",
+                        CruiseControlParameters.EXCLUDED_TOPICS.toString(), "my-topic"
+                ))
+                .build();
+
+        var options = new KafkaRebalanceAssemblyOperator(vertx, ResourceUtils.supplierWithMocks(true), ResourceUtils.dummyClusterOperatorConfig())
+                .convertRebalanceSpecToRebalanceOptions(new Reconciliation("test", KafkaRebalance.RESOURCE_KIND, namespace, RESOURCE_NAME), spec, new ArrayList<>())
+                .build();
+
+        assertThat(options.getConfig().containsKey(CruiseControlParameters.DRY_RUN.toString()), is(false));
+        assertThat(options.getConfig().get(CruiseControlParameters.EXCLUDED_TOPICS.toString()), is("my-topic"));
     }
 }

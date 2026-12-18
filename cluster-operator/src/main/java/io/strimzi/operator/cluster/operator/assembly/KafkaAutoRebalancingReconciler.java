@@ -143,7 +143,7 @@ public class KafkaAutoRebalancingReconciler {
         }
 
         CompletionStage<List<String>> templateValidation = imbalanceConfig.getTemplate() != null
-                ? imbalanceDetector.validateTemplateGoals(imbalanceConfig.getTemplate().getName())
+                ? imbalanceDetector.findMissingAnomalyDetectionGoals(imbalanceConfig.getTemplate().getName())
                 : CompletableFuture.completedFuture(List.of());
 
         return templateValidation
