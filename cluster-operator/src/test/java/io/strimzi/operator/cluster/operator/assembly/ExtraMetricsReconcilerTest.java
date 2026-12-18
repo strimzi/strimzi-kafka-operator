@@ -79,7 +79,8 @@ public class ExtraMetricsReconcilerTest {
             new PasswordGenerator(10, "a", "a"),
             ResourceUtils.createInitialCaCertSecret(NAMESPACE, NAME, KafkaResources.clusterCaCertificateSecretName(NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
             ResourceUtils.createInitialCaKeySecret(NAMESPACE, NAME, KafkaResources.clusterCaKeySecretName(NAME), MockCertIssuer.clusterCaKey()),
-            new CaConfig(null, true)
+            new CaConfig(null, true),
+            i -> CompletableFuture.completedStage(null)
     );
 
     private static final Kafka KAFKA = new KafkaBuilder()
@@ -263,7 +264,7 @@ public class ExtraMetricsReconcilerTest {
         verify(mockRoleBindingOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.roleBindingName(NAME)), isNull());
         verify(mockCmOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.configMapName(NAME)), isNull());
         verify(mockSecretOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.secretName(NAME)), isNull());
-        verify(clusterCa, times(1)).cleanupEndEntityCert(ExtraMetricsResources.secretName(NAME));
+        verify(clusterCa, times(1)).deleteAllCertResourcesForEntity(ExtraMetricsResources.secretName(NAME));
         verify(mockNetPolicyOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.componentName(NAME)), isNull());
         verify(mockDepOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.componentName(NAME)), isNull());
         verify(mockDepOps, never()).readiness(any(), any(), any(), anyLong(), anyLong());
@@ -319,7 +320,7 @@ public class ExtraMetricsReconcilerTest {
         verify(mockRoleBindingOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.roleBindingName(NAME)), isNull());
         verify(mockCmOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.configMapName(NAME)), isNull());
         verify(mockSecretOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.secretName(NAME)), isNull());
-        verify(clusterCa, times(1)).cleanupEndEntityCert(ExtraMetricsResources.secretName(NAME));
+        verify(clusterCa, times(1)).deleteAllCertResourcesForEntity(ExtraMetricsResources.secretName(NAME));
         verify(mockNetPolicyOps, never()).reconcile(any(), eq(NAMESPACE), any(), any());
         verify(mockPodDisruptionBudgetOps, never()).reconcile(any(), eq(NAMESPACE), any(), any());
         verify(mockDepOps, times(1)).reconcile(any(), eq(NAMESPACE), eq(ExtraMetricsResources.componentName(NAME)), isNull());
