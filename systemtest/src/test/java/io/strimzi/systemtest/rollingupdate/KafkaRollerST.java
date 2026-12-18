@@ -17,6 +17,11 @@ import io.fabric8.kubernetes.api.model.PodAffinity;
 import io.fabric8.kubernetes.api.model.PodAffinityBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
+import io.skodjob.annotations.Desc;
+import io.skodjob.annotations.Label;
+import io.skodjob.annotations.Step;
+import io.skodjob.annotations.SuiteDoc;
+import io.skodjob.annotations.TestDoc;
 import io.skodjob.kubetest4j.resources.KubeResourceManager;
 import io.strimzi.api.kafka.model.common.template.StatefulPodTemplate;
 import io.strimzi.api.kafka.model.kafka.Kafka;
@@ -30,6 +35,7 @@ import io.strimzi.operator.common.model.Labels;
 import io.strimzi.systemtest.AbstractST;
 import io.strimzi.systemtest.TestConstants;
 import io.strimzi.systemtest.annotations.ParallelNamespaceTest;
+import io.strimzi.systemtest.docs.TestDocsLabels;
 import io.strimzi.systemtest.labels.LabelSelectors;
 import io.strimzi.systemtest.resources.CrdClients;
 import io.strimzi.systemtest.resources.crd.KafkaComponents;
@@ -74,10 +80,41 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag(REGRESSION)
 @Tag(ROLLING_UPDATE)
+@SuiteDoc(
+    description = @Desc("Test suite verifying how the KafkaRoller behaves during rolling updates of Kafka nodes: when it rolls, " +
+            "when it is blocked, how it handles Pods that fail to start, and which node pools it rolls."),
+    beforeTestSteps = {
+        @Step(value = "Deploy Cluster Operator with operation timeout set to 2 minutes.", expected = "Cluster Operator is deployed.")
+    },
+    labels = {
+        @Label(value = TestDocsLabels.KAFKA)
+    }
+)
 public class KafkaRollerST extends AbstractST {
     private static final Logger LOGGER = LogManager.getLogger(KafkaRollerST.class);
 
     @ParallelNamespaceTest
+    @TestDoc(
+        description = @Desc("This test case verifies that a broker scale-down is reverted while the broker to be removed still hosts partition replicas, " +
+                "that a manual rolling update still works in this state, and that the scale-down finishes once the replicas are removed."),
+        steps = {
+            @Step(value = "Deploy Kafka with 3 brokers and 3 controllers.",
+                    expected = "Kafka is deployed with 3 broker Pods."),
+            @Step(value = "Create a KafkaTopic with 3 replicas, then produce and consume messages.",
+                    expected = "Messages are produced and consumed successfully, the `__consumer_offsets` topic is placed on the first 3 brokers only."),
+            @Step(value = "Scale the broker KafkaNodePool up to 4 replicas and create a KafkaTopic with 4 replicas.",
+                    expected = "The new broker Pod is scheduled and started, and messages are produced and consumed through the new KafkaTopic."),
+            @Step(value = "Scale the broker KafkaNodePool back down to 3 replicas.",
+                    expected = "The scale-down is reverted, the KafkaNodePool status still shows 4 replicas, Kafka stays Ready and its status contains a 'Reverting scale-down' message."),
+            @Step(value = "Annotate all broker Pods with `strimzi.io/manual-rolling-update=true`.",
+                    expected = "All 4 broker Pods are rolled."),
+            @Step(value = "Delete the KafkaTopic with 4 replicas.",
+                    expected = "The scale-down finishes and 3 broker Pods remain.")
+        },
+        labels = {
+            @Label(value = TestDocsLabels.KAFKA)
+        }
+    )
     void testKafkaDoesNotRollsWhenTopicIsUnderReplicated() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
         Instant startTime = Instant.now();
@@ -176,25 +213,23 @@ public class KafkaRollerST extends AbstractST {
         //assertNoCoErrorsLogged(testStorage.getNamespaceName(), duration);
     }
 
-    /**
-     * @description This test case verifies that KafkaRoller is able to continue in reconciliations of Kafka if there is invalid KafkaTopic resource.
-     *
-     * @steps
-     *  1. - Deploy Kafka
-     *     - Kafka is up and running
-     *  2. - Create KafkaTopic with 1 replica and 1 partition
-     *     - KafkaTopic is in Ready state
-     *  3. - Change KafkaTopic configuration to invalid value - change min.insync.replicas to 2 (higher than available replicas)
-     *     - KafkaTopic config changed
-     *  4. - Init Kafka rolling-update
-     *     - Wait until rolling update is finished
-     *  5. - Check that all pods of Kafka were rolled out
-     *     - All Kafka pods were rolled out
-     *
-     * @usecase
-     *  - KafkaRoller
-     */
     @ParallelNamespaceTest
+    @TestDoc(
+        description = @Desc("This test case verifies that the KafkaRoller can roll the brokers when a KafkaTopic has `min.insync.replicas` set higher than its replication factor."),
+        steps = {
+            @Step(value = "Deploy Kafka with 3 brokers and 3 controllers.",
+                    expected = "Kafka is up and running."),
+            @Step(value = "Create a KafkaTopic with 1 partition and 1 replica.",
+                    expected = "KafkaTopic is Ready."),
+            @Step(value = "Change `min.insync.replicas` of the KafkaTopic to 2, which is higher than its replication factor.",
+                    expected = "KafkaTopic configuration is changed."),
+            @Step(value = "Trigger a rolling update by changing the CPU request in the broker KafkaNodePool.",
+                    expected = "All broker Pods are rolled.")
+        },
+        labels = {
+            @Label(value = TestDocsLabels.KAFKA)
+        }
+    )
     void testKafkaTopicRFLowerThanMinInSyncReplicas() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
 
@@ -223,6 +258,20 @@ public class KafkaRollerST extends AbstractST {
     }
 
     @ParallelNamespaceTest
+    @TestDoc(
+        description = @Desc("This test case verifies that the Cluster Operator recovers Kafka when broker Pods are crash looping because of an invalid JVM option."),
+        steps = {
+            @Step(value = "Deploy Kafka with 3 brokers and 3 controllers, with empty `-XX` JVM options.",
+                    expected = "Kafka is up and running."),
+            @Step(value = "Set the unsupported `-XX:+UseParNewGC` JVM option in the broker KafkaNodePool.",
+                    expected = "Broker Pod starts crash looping and Kafka becomes NotReady."),
+            @Step(value = "Remove the invalid JVM option from the broker KafkaNodePool.",
+                    expected = "Kafka becomes Ready again.")
+        },
+        labels = {
+            @Label(value = TestDocsLabels.KAFKA)
+        }
+    )
     void testKafkaPodCrashLooping() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
 
@@ -261,6 +310,20 @@ public class KafkaRollerST extends AbstractST {
     }
 
     @ParallelNamespaceTest
+    @TestDoc(
+        description = @Desc("This test case verifies that the KafkaRoller stops after the first Pod that cannot pull its image, and that the Cluster Operator recovers Kafka once the image is fixed."),
+        steps = {
+            @Step(value = "Deploy Kafka with 3 brokers and 3 controllers.",
+                    expected = "Kafka is up and running."),
+            @Step(value = "Change the Kafka image in the Kafka resource to a non-existent tag.",
+                    expected = "Kafka becomes NotReady and exactly one Kafka Pod is not running because of `ImagePullBackOff`."),
+            @Step(value = "Change the Kafka image back to the original value.",
+                    expected = "Kafka becomes Ready again.")
+        },
+        labels = {
+            @Label(value = TestDocsLabels.KAFKA)
+        }
+    )
     void testKafkaPodImagePullBackOff() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
 
@@ -289,12 +352,19 @@ public class KafkaRollerST extends AbstractST {
     }
 
     @ParallelNamespaceTest
+    @TestDoc(
+        description = @Desc("This test case verifies that the Cluster Operator recovers Kafka when broker Pods are stuck in `Pending` state because of node affinity that no node matches."),
+        steps = {
+            @Step(value = "Deploy Kafka with 3 brokers and 3 controllers, with a required node affinity for a node label that does not exist, set in both the broker KafkaNodePool and the Kafka resource.",
+                    expected = "Broker Pods stay in `Pending` state."),
+            @Step(value = "Remove the node affinity from the broker KafkaNodePool and the Kafka resource.",
+                    expected = "Kafka becomes Ready.")
+        },
+        labels = {
+            @Label(value = TestDocsLabels.KAFKA)
+        }
+    )
     void testKafkaPodPendingDueToRack() {
-        // Testing this scenario
-        // 1. deploy Kafka with wrong pod template (looking for nonexistent node) kafka pods should not exist
-        // 2. wait for Kafka not ready, kafka pods should be in the pending state
-        // 3. fix the Kafka CR, kafka pods should be in the pending state
-        // 4. wait for Kafka ready, kafka pods should NOT be in the pending state
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
 
         NodeSelectorRequirement nsr = new NodeSelectorRequirementBuilder()
@@ -354,30 +424,24 @@ public class KafkaRollerST extends AbstractST {
         KafkaUtils.waitForKafkaReady(testStorage.getNamespaceName(), testStorage.getClusterName());
     }
 
-    /**
-     * @description This test case verifies the rolling update behavior of Kafka controller nodes under specific conditions.
-     * It focuses on ensuring that changes in Kafka configuration and KafkaNodePool properties affect only the intended KafkaNodePools,
-     * particularly the controller nodes, while leaving others like broker nodes unaffected.
-     *
-     * @steps
-     *  1. - Assume that KRaft mode is enabled.
-     *  2. - Create and deploy a KafkaNodePool with broker role (brokerPool) and another with controller role (controllerPool), each with 3 replicas.
-     *  3. - Take snapshots of the broker and controller pods for later comparison.
-     *  4. - Update a specific Kafka configuration that affects only controller nodes and verify the rolling update behavior.
-     *     - Ensure that only controller nodes undergo a rolling update, while broker nodes remain unaffected.
-     *  5. - Update a specific Kafka configuration that affects only broker nodes and verify the rolling update behavior.
-     *     - Ensure that only broker nodes undergo a rolling update, while controller node remain unaffected.
-     *  6. - Introduce a change in the controller KafkaNodePool, such as modifying pod affinity.
-     *     - Observe and ensure that this change triggers another rolling update for the controller nodes.
-     *  7. - Verify the rolling updates of controller nodes by comparing the snapshots taken before and after each configuration change.
-     *
-     * @usecase
-     *  - kafka-controller-node-rolling-update
-     *  - kafka-configuration-change-impact
-     *  - kafka-node-pool-property-update
-     *  - kafka-node-pool-management
-     */
     @ParallelNamespaceTest
+    @TestDoc(
+        description = @Desc("This test case verifies that configuration and KafkaNodePool changes roll only the KafkaNodePools they apply to, " +
+                "when brokers and controllers are in separate KafkaNodePools."),
+        steps = {
+            @Step(value = "Deploy Kafka with a broker KafkaNodePool and a controller KafkaNodePool, each with 3 replicas.",
+                    expected = "Broker and controller Pods are ready."),
+            @Step(value = "Change the controller-only configuration `controller.quorum.election.timeout.ms` in the Kafka resource.",
+                    expected = "Only controller Pods are rolled, broker Pods are not rolled."),
+            @Step(value = "Change the broker-only configuration `initial.broker.registration.timeout.ms` in the Kafka resource.",
+                    expected = "Only broker Pods are rolled, controller Pods are not rolled."),
+            @Step(value = "Add pod affinity to the controller KafkaNodePool.",
+                    expected = "Only controller Pods are rolled, broker Pods are not rolled.")
+        },
+        labels = {
+            @Label(value = TestDocsLabels.KAFKA)
+        }
+    )
     void testKafkaRollingUpdatesOfSingleRoleNodePools() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
 
@@ -448,25 +512,19 @@ public class KafkaRollerST extends AbstractST {
         RollingUpdateUtils.waitForNoRollingUpdate(testStorage.getNamespaceName(), testStorage.getBrokerSelector(), brokerPoolPodsSnapshot);
     }
 
-    /**
-     * @description This test case assesses the rolling update behavior of Kafka nodes in mixed-role configurations.
-     * The main focus is to verify that configuration changes impacting controller roles result in rolling updates
-     * of nodes serving mixed roles, while ensuring compatibility with KRaft mode and excluding OLM or Helm installations.
-     *
-     * @steps
-     *  1. - Ensure that the environment is running in KRaft mode.
-     *  2. - Create and deploy a KafkaNodePool with mixed roles (controller and broker), consisting of 6 replicas.
-     *  3. - Take a snapshot of the mixed-role pods for comparison before and after the configuration change.
-     *  4. - Update a specific Kafka configuration targeting controller roles.
-     *  5. - Observe and verify that all mixed-role nodes undergo a rolling update in response to the configuration change.
-     *  6. - Confirm the successful rolling update by comparing pod snapshots taken before and after the configuration change.
-     *
-     * @usecase
-     *  - kafka-mixed-node-rolling-update
-     *  - kafka-configuration-change-impact-on-mixed-nodes
-     *  - kafka-node-pool-management-in-non-KRaft-mode
-     */
     @ParallelNamespaceTest
+    @TestDoc(
+        description = @Desc("This test case verifies that a controller-only configuration change rolls all nodes of a KafkaNodePool with mixed broker and controller roles."),
+        steps = {
+            @Step(value = "Deploy Kafka with a single mixed-role KafkaNodePool with 6 replicas.",
+                    expected = "Mixed-role Pods are ready."),
+            @Step(value = "Change the controller-only configuration `controller.quorum.fetch.timeout.ms` in the Kafka resource.",
+                    expected = "All mixed-role Pods are rolled.")
+        },
+        labels = {
+            @Label(value = TestDocsLabels.KAFKA)
+        }
+    )
     void testKafkaRollingUpdatesOfMixedNodes() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
         final int mixedPoolReplicas = 6;
@@ -496,6 +554,21 @@ public class KafkaRollerST extends AbstractST {
     }
 
     @ParallelNamespaceTest
+    @TestDoc(
+        description = @Desc("This test case verifies that a configuration change that applies " +
+                "to both brokers and controllers rolls both KafkaNodePools, and that Kafka stays Ready afterwards."),
+        steps = {
+            @Step(value = "Deploy Kafka with a controller KafkaNodePool and a broker KafkaNodePool, each with 3 replicas.",
+                    expected = "Kafka is up and running."),
+            @Step(value = "Set `auto.create.topics.enable` to `false` in the Kafka resource.",
+                    expected = "Controller Pods and broker Pods are rolled."),
+            @Step(value = "Check the Kafka status.",
+                    expected = "Kafka is Ready and the Cluster Operator is not stuck on a timeout.")
+        },
+        labels = {
+            @Label(value = TestDocsLabels.KAFKA)
+        }
+    )
     void testKafkaRollingUpdatesWithDedicatedControllers() {
         final TestStorage testStorage = new TestStorage(KubeResourceManager.get().getTestContext());
         final int brokerNodes = 3;
