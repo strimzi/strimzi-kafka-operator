@@ -481,16 +481,8 @@ public class KafkaAutoRebalancingReconciler {
     }
 
     private ScalingNodes getScalingNodes(final KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus) {
-        // if not empty -> update the Kafka.status.autoRebalance.modes[remove-brokers].brokers by using the full content
-        //                 from the scalingDownBlockedNodes list which always contains the nodes involved in a scale down operation
-        // if empty -> no further action and stay with the current Kafka.status.autoRebalance.modes[remove-brokers].brokers list
 
         // NOTHING TO DO on the scaling down block nodes, we always get the updated ones through the reconciliation, nothing to get from the status
-
-        // if not empty -> update the Kafka.status.autoRebalance.modes[add-brokers].brokers by producing a consistent list
-        //                 with its current content and what is in the scalingUpAddedNodes list
-        // if empty -> no further action and stay with the current Kafka.status.autoRebalance.modes[add-brokers].brokers list
-
         // LOADING from the kafkaAutoRebalanceStatus filled by the KafkaReconciler
 
         Set<Integer> scalingUpAddedNodes = new HashSet<>();
@@ -498,6 +490,8 @@ public class KafkaAutoRebalancingReconciler {
             kafkaAutoRebalanceStatus.getModes().stream().filter(m -> m.getMode().equals(KafkaAutoRebalanceMode.ADD_BROKERS)).findFirst()
                     .ifPresent(m -> scalingUpAddedNodes.addAll(m.getBrokers()));
         }
+        // nodes which are being removed by scale down should not be rebalanced as added brokers.
+        scalingUpAddedNodes.removeAll(scalingDownBlockedNodes);
         return new ScalingNodes(scalingDownBlockedNodes, scalingUpAddedNodes);
     }
 

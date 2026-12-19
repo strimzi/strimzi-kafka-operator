@@ -82,13 +82,15 @@ public class KafkaRebalanceUtils {
      * Starting from the provided KafkaAutoRebalanceStatus instance which brings the current auto-rebalance modes and brokers for
      * ongoing auto-rebalancing and from the set of brokers currently added by a scaling up operation, this method updates the KafkaStatus
      * instance with a consistent list of added brokers (current and new) into the corresponding auto-rebalance part.
+     * The already stored brokers which are not part of the cluster anymore (i.e. removed by a scale down) are dropped from the list.
      *
      * @param kafkaStatus   the KafkaStatus instance to be updated with list of added brokers (current and new) withing the auto-rebalance part
      * @param kafkaAutoRebalanceStatus  the current auto-rebalance status with modes and brokers for ongoing auto-rebalancing operations
      * @param kafkaAddedBrokerNodes the set of newly added brokers to the cluster during the current reconciliation
+     * @param desiredBrokerNodes    the set of brokers which are part of the cluster, used to drop the stored brokers which were removed
      */
-    public static void updateKafkaAutoRebalanceStatus(KafkaStatus kafkaStatus, KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus, Set<Integer> kafkaAddedBrokerNodes) {
-        // we are going to save a consistent list of added notes (between the ones already in the status and the newly added ones)
+    public static void updateKafkaAutoRebalanceStatus(KafkaStatus kafkaStatus, KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus, Set<Integer> kafkaAddedBrokerNodes, Set<Integer> desiredBrokerNodes) {
+        // we are going to save a consistent list of added nodes (between the ones already in the status and the newly added ones)
         // into the KafkaStatus autorebalance field to be passed to the auto-rebalancing reconciler.
         // It's needed in case nodes are scaled up but reconciliation fails and on the next one the operator has to know where to rebalance
 
@@ -132,9 +134,20 @@ public class KafkaRebalanceUtils {
 
                 if (existingAddBrokersMode.isPresent()) {
                     addedBrokers.addAll(existingAddBrokersMode.get().getBrokers());
-                    builder.editMatchingMode(m -> m.getMode().equals(KafkaAutoRebalanceMode.ADD_BROKERS))
-                            .withBrokers(addedBrokers.stream().toList())
-                            .endMode();
+                    // drop the brokers which are not part of the cluster anymore (i.e. removed by a scale down without being blocked)
+                    addedBrokers.retainAll(desiredBrokerNodes);
+
+                    if (addedBrokers.isEmpty()) {
+                        // all the added brokers were removed, so there is nothing to rebalance on scale up anymore
+                        builder.removeMatchingFromModes(m -> m.getMode().equals(KafkaAutoRebalanceMode.ADD_BROKERS));
+                        if (!builder.hasModes()) {
+                            builder.withModes((List<KafkaAutoRebalanceStatusBrokers>) null);
+                        }
+                    } else {
+                        builder.editMatchingMode(m -> m.getMode().equals(KafkaAutoRebalanceMode.ADD_BROKERS))
+                                .withBrokers(addedBrokers.stream().toList())
+                                .endMode();
+                    }
                 } else if (!addedBrokers.isEmpty()) {
                     builder.addNewMode()
                             .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)

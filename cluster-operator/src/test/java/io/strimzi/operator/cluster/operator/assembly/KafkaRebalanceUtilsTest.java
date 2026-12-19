@@ -91,14 +91,14 @@ public class KafkaRebalanceUtilsTest {
     @Test
     public void testAutoRebalanceNoStatusNoAddedNodes() {
         KafkaStatus kafkaStatus = new KafkaStatusBuilder().build();
-        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, null, Set.of());
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, null, Set.of(), Set.of(0, 1, 2));
         assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
     }
 
     @Test
     public void testAutoRebalanceNoStatusNewAddedNodes() {
         KafkaStatus kafkaStatus = new KafkaStatusBuilder().build();
-        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, null, Set.of(3, 4));
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, null, Set.of(3, 4), Set.of(0, 1, 2, 3, 4));
         assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes().size(), is(1));
@@ -110,7 +110,7 @@ public class KafkaRebalanceUtilsTest {
     public void testAutoRebalanceStatusNoModesNoAddedNodes() {
         KafkaStatus kafkaStatus = new KafkaStatusBuilder().build();
         KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus = new KafkaAutoRebalanceStatusBuilder().build();
-        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of());
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(), Set.of(0, 1, 2, 3, 4));
         assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes(), is(nullValue()));
     }
@@ -119,7 +119,7 @@ public class KafkaRebalanceUtilsTest {
     public void testAutoRebalanceStatusNoModesNewAddedNodes() {
         KafkaStatus kafkaStatus = new KafkaStatusBuilder().build();
         KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus = new KafkaAutoRebalanceStatusBuilder().build();
-        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(3, 4));
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(3, 4), Set.of(0, 1, 2, 3, 4));
         assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes().size(), is(1));
@@ -138,7 +138,7 @@ public class KafkaRebalanceUtilsTest {
                                 .build()
                 )
                 .build();
-        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of());
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(), Set.of(0, 1, 2, 3, 4));
         assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes().size(), is(1));
@@ -157,11 +157,92 @@ public class KafkaRebalanceUtilsTest {
                                 .build()
                 )
                 .build();
-        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(5, 6));
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(5, 6), Set.of(0, 1, 2, 3, 4, 5, 6));
         assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes(), is(notNullValue()));
         assertThat(kafkaStatus.getAutoRebalance().getModes().size(), is(1));
         assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.ADD_BROKERS));
         assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers().stream().collect(Collectors.toSet()).equals(Set.of(3, 4, 5, 6)), is(true));
+    }
+
+    @Test
+    public void testAutoRebalanceStatusRemovedNodesAreFiltered() {
+        KafkaStatus kafkaStatus = new KafkaStatusBuilder().build();
+        KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus = new KafkaAutoRebalanceStatusBuilder()
+                .withModes(
+                        new KafkaAutoRebalanceStatusBrokersBuilder()
+                                .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)
+                                .withBrokers(List.of(5, 6))
+                                .build()
+                )
+                .build();
+        // node 6 was removed from the cluster by a scale down
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(), Set.of(0, 1, 2, 3, 4, 5));
+        assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
+        assertThat(kafkaStatus.getAutoRebalance().getModes(), is(notNullValue()));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().size(), is(1));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.ADD_BROKERS));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers().stream().collect(Collectors.toSet()).equals(Set.of(5)), is(true));
+    }
+
+    @Test
+    public void testAutoRebalanceStatusRemovedNodesAreFilteredWithNewAddedNodes() {
+        KafkaStatus kafkaStatus = new KafkaStatusBuilder().build();
+        KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus = new KafkaAutoRebalanceStatusBuilder()
+                .withModes(
+                        new KafkaAutoRebalanceStatusBrokersBuilder()
+                                .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)
+                                .withBrokers(List.of(5, 6))
+                                .build()
+                )
+                .build();
+        // node 6 was removed from the cluster by a scale down, while node 7 was added
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(7), Set.of(0, 1, 2, 3, 4, 5, 7));
+        assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
+        assertThat(kafkaStatus.getAutoRebalance().getModes(), is(notNullValue()));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().size(), is(1));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.ADD_BROKERS));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers().stream().collect(Collectors.toSet()).equals(Set.of(5, 7)), is(true));
+    }
+
+    @Test
+    public void testAutoRebalanceStatusAllAddedNodesRemoved() {
+        KafkaStatus kafkaStatus = new KafkaStatusBuilder().build();
+        KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus = new KafkaAutoRebalanceStatusBuilder()
+                .withModes(
+                        new KafkaAutoRebalanceStatusBrokersBuilder()
+                                .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)
+                                .withBrokers(List.of(6))
+                                .build()
+                )
+                .build();
+        // node 6 was removed from the cluster by a scale down, so there is no added node to rebalance anymore
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(), Set.of(0, 1, 2, 3, 4, 5));
+        assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
+        assertThat(kafkaStatus.getAutoRebalance().getModes(), is(nullValue()));
+    }
+
+    @Test
+    public void testAutoRebalanceStatusAllAddedNodesRemovedKeepsOtherModes() {
+        KafkaStatus kafkaStatus = new KafkaStatusBuilder().build();
+        KafkaAutoRebalanceStatus kafkaAutoRebalanceStatus = new KafkaAutoRebalanceStatusBuilder()
+                .withModes(
+                        new KafkaAutoRebalanceStatusBrokersBuilder()
+                                .withMode(KafkaAutoRebalanceMode.REMOVE_BROKERS)
+                                .withBrokers(List.of(4))
+                                .build(),
+                        new KafkaAutoRebalanceStatusBrokersBuilder()
+                                .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)
+                                .withBrokers(List.of(6))
+                                .build()
+                )
+                .build();
+        // node 6 was removed from the cluster by a scale down, while node 4 is still blocked on scale down
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(kafkaStatus, kafkaAutoRebalanceStatus, Set.of(), Set.of(0, 1, 2, 3, 4, 5));
+        assertThat(kafkaStatus.getAutoRebalance(), is(notNullValue()));
+        assertThat(kafkaStatus.getAutoRebalance().getModes(), is(notNullValue()));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().size(), is(1));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.REMOVE_BROKERS));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers().stream().collect(Collectors.toSet()).equals(Set.of(4)), is(true));
     }
 }
