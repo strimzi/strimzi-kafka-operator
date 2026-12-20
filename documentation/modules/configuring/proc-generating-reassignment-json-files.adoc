@@ -141,7 +141,7 @@ Replace _<interactive_pod_name>_ with the name of the pod.
 . Copy the cluster CA certificate to the interactive pod container.
 +
 [source,shell,subs=+quotes]
-kubectl cp ca.p12 _<interactive_pod_name>_:/tmp
+kubectl exec -i _<interactive_pod_name>_ -- sh -c 'cat > /tmp/ca.p12' < ca.p12
 
 . Extract the user CA certificate and password from the secret of the Kafka user that has permission to access the Kafka brokers.
 +
@@ -158,7 +158,7 @@ For example, `my-user`.
 . Copy the user CA certificate to the interactive pod container.
 +
 [source,shell,subs=+quotes]
-kubectl cp user.p12 _<interactive_pod_name>_:/tmp
+kubectl exec -i _<interactive_pod_name>_ -- sh -c 'umask 077; cat > /tmp/user.p12' < user.p12
 +
 The CA certificates allow the interactive pod container to connect to the Kafka broker using TLS.
 
@@ -185,7 +185,7 @@ ssl.keystore.password=__<keystore_password>__ <6>
 . Copy the `config.properties` file to the interactive pod container.
 +
 [source,shell,subs=+quotes]
-kubectl cp config.properties _<interactive_pod_name>_:/tmp/config.properties
+kubectl exec -i _<interactive_pod_name>_ -- sh -c 'umask 077; cat > /tmp/config.properties' < config.properties
 
 . Prepare a JSON file named `topics.json` that specifies the topics to move.
 +
@@ -209,7 +209,7 @@ You can also use this file to xref:proc-changing-topic-replicas-{context}[change
 . Copy the `_topics.json_` file to the interactive pod container.
 +
 [source,shell,subs=+quotes]
-kubectl cp topics.json _<interactive_pod_name>_:/tmp/topics.json
+kubectl exec -i _<interactive_pod_name>_ -- sh -c 'cat > /tmp/topics.json' < topics.json
 
 . Start a shell process in the interactive pod container.
 +
