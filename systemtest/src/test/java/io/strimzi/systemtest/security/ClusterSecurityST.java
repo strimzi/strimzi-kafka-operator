@@ -19,6 +19,7 @@ import io.strimzi.api.kafka.model.kafka.KafkaBuilder;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityAuthenticationType;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityEncryptionType;
+import io.strimzi.api.kafka.model.kafka.exporter.KafkaExporterResources;
 import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListenerBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
@@ -33,6 +34,7 @@ import io.strimzi.systemtest.docs.TestDocsLabels;
 import io.strimzi.systemtest.enums.CustomResourceStatus;
 import io.strimzi.systemtest.kafkaclients.ClientsAuthentication;
 import io.strimzi.systemtest.metrics.ExtraMetricsMetricsComponent;
+import io.strimzi.systemtest.metrics.KafkaExporterMetricsComponent;
 import io.strimzi.systemtest.performance.gather.collectors.BaseMetricsCollector;
 import io.strimzi.systemtest.resources.CrdClients;
 import io.strimzi.systemtest.resources.operator.SetupClusterOperator;
@@ -103,7 +105,8 @@ class ClusterSecurityST extends AbstractST {
     @TestDoc(
         description = @Desc("Test a Kafka cluster that uses different combinations of authentication and encryption for internal communication."),
         steps = {
-            @Step(value = "Deploy Kafka with specified encryption and authentication (including Entity Operator, Cruise Control and Extra Metrics).", expected = "The cluster is ready with the requested security configuration."),
+            @Step(value = "Deploy Kafka with specified encryption and authentication (including Entity Operator, Cruise Control, Kafka Exporter and Extra Metrics).", expected = "The cluster is ready with the requested security configuration."),
+            @Step(value = "Verify that Kafka Exporter connects to Kafka using the requested security configuration.", expected = "The Kafka Exporter Deployment is ready and Kafka Exporter reports the Kafka brokers."),
             @Step(value = "Verify that Extra Metrics connects to Kafka using the requested security configuration.", expected = "The Extra Metrics Deployment is ready and Extra Metrics reports a successful collection from Kafka."),
             @Step(value = "Create a TLS user with ACLs and send and consume messages over mTLS.", expected = "The messages are authorized, sent, and consumed successfully."),
             @Step(value = "Change dynamic Kafka configuration.", expected = "The configuration is applied without rolling the Kafka pods."),
@@ -136,6 +139,8 @@ class ClusterSecurityST extends AbstractST {
                                 .withNewPrometheusEndpoint()
                                 .endPrometheusEndpoint()
                             .endExtraMetrics()
+                            .withNewKafkaExporter()
+                            .endKafkaExporter()
                             .editKafka()
                                 .withNewKafkaAuthorizationSimple()
                                     // Internal components use the anonymous principal when internal authentication is disabled.
@@ -177,6 +182,15 @@ class ClusterSecurityST extends AbstractST {
 
         // Assert security status
         ClusterSecuritySTUtils.assertClusterSecurityStatus(testStorage, encryption, authentication);
+
+        // Kafka Exporter reports the brokers only when it successfully connects to Kafka
+        DeploymentUtils.waitForDeploymentAndPodsReady(testStorage.getNamespaceName(), KafkaExporterResources.componentName(testStorage.getClusterName()), 1);
+        BaseMetricsCollector kafkaExporterCollector = new BaseMetricsCollector.Builder()
+            .withScraperPodName(PodUtils.getPodNameByPrefix(testStorage.getNamespaceName(), testStorage.getScraperName()))
+            .withNamespaceName(testStorage.getNamespaceName())
+            .withComponent(KafkaExporterMetricsComponent.create(testStorage.getNamespaceName(), testStorage.getClusterName()))
+            .build();
+        MetricsUtils.assertMetricValue(kafkaExporterCollector, "kafka_brokers", BROKER_REPLICAS);
 
         // Extra Metrics is Ready as soon as its HTTP server is up. Only a successful collection from Kafka verifies the whole
         // security setup (config provider, Role, certificates, token)
