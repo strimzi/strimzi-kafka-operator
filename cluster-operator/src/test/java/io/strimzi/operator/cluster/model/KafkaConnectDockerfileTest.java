@@ -83,9 +83,7 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest"));
     }
 
     @Test
@@ -99,9 +97,7 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest"));
     }
 
     @Test
@@ -115,11 +111,11 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/51e5038c' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/51e5038c/51e5038c.jar' 'https://mydomain.tld/my.jar'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/51e5038c' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/51e5038c/51e5038c.jar' 'https://mydomain.tld/my.jar'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -133,14 +129,14 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/0df6d15c' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar' 'https://mydomain.tld/my2.jar' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar' > '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/0df6d15c' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar' 'https://mydomain.tld/my2.jar' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar' > '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -154,11 +150,11 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/2c3b64c7' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/2c3b64c7/my.so' 'https://mydomain.tld/download?artifact=my.so'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/2c3b64c7' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/2c3b64c7/my.so' 'https://mydomain.tld/download?artifact=my.so'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -172,14 +168,14 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/2e6fee06' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/2e6fee06/my2.so' 'https://mydomain.tld/download?artifactId=1874' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/2e6fee06/my2.so' > '/opt/kafka/plugins/my-connector-plugin/2e6fee06/my2.so.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/2e6fee06/my2.so.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/2e6fee06/my2.so.sha512'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/2e6fee06' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/2e6fee06/my2.so' 'https://mydomain.tld/download?artifactId=1874' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/2e6fee06/my2.so' > '/tmp/artifacts/my-connector-plugin/2e6fee06/my2.so.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/2e6fee06/my2.so.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/2e6fee06/my2.so.sha512'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -193,14 +189,14 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/2e6fee06' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/2e6fee06/2e6fee06' 'https://mydomain.tld/download?artifactId=1874' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/2e6fee06/2e6fee06' > '/opt/kafka/plugins/my-connector-plugin/2e6fee06/2e6fee06.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/2e6fee06/2e6fee06.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/2e6fee06/2e6fee06.sha512'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/2e6fee06' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/2e6fee06/2e6fee06' 'https://mydomain.tld/download?artifactId=1874' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/2e6fee06/2e6fee06' > '/tmp/artifacts/my-connector-plugin/2e6fee06/2e6fee06.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/2e6fee06/2e6fee06.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/2e6fee06/2e6fee06.sha512'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -214,16 +210,16 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/51e5038c' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/51e5038c/51e5038c.jar' 'https://mydomain.tld/my.jar'",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/0df6d15c' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar' 'https://mydomain.tld/my2.jar' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar' > '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/51e5038c' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/51e5038c/51e5038c.jar' 'https://mydomain.tld/my.jar'",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/0df6d15c' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar' 'https://mydomain.tld/my2.jar' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar' > '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -237,13 +233,13 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/6718766b' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/6718766b.tgz' 'https://mydomain.tld/my.tgz' \\",
-                "      && 'tar' 'xvfz' '/opt/kafka/plugins/my-connector-plugin/6718766b.tgz' '-C' '/opt/kafka/plugins/my-connector-plugin/6718766b' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/6718766b.tgz'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/6718766b' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/6718766b.tgz' 'https://mydomain.tld/my.tgz' \\",
+                "      && 'tar' 'xvfz' '/tmp/artifacts/my-connector-plugin/6718766b.tgz' '-C' '/tmp/artifacts/my-connector-plugin/6718766b' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/6718766b.tgz'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -257,14 +253,14 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/d8d533bc' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/d8d533bc.zip' 'https://mydomain.tld/my.zip' \\",
-                "      && 'unzip' '/opt/kafka/plugins/my-connector-plugin/d8d533bc.zip' '-d' '/opt/kafka/plugins/my-connector-plugin/d8d533bc' \\",
-                "      && 'find' '/opt/kafka/plugins/my-connector-plugin/d8d533bc' '-type' 'l' | 'xargs' 'rm' '-f' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/d8d533bc.zip'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/d8d533bc' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/d8d533bc.zip' 'https://mydomain.tld/my.zip' \\",
+                "      && 'unzip' '/tmp/artifacts/my-connector-plugin/d8d533bc.zip' '-d' '/tmp/artifacts/my-connector-plugin/d8d533bc' \\",
+                "      && 'find' '/tmp/artifacts/my-connector-plugin/d8d533bc' '-type' 'l' | 'xargs' 'rm' '-f' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/d8d533bc.zip'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -278,17 +274,17 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/90e04094' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip' 'https://mydomain.tld/my2.zip' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/90e04094.zip' > '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'unzip' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip' '-d' '/opt/kafka/plugins/my-connector-plugin/90e04094' \\",
-                "      && 'find' '/opt/kafka/plugins/my-connector-plugin/90e04094' '-type' 'l' | 'xargs' 'rm' '-f' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/90e04094' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/90e04094.zip' 'https://mydomain.tld/my2.zip' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/90e04094.zip' > '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'unzip' '/tmp/artifacts/my-connector-plugin/90e04094.zip' '-d' '/tmp/artifacts/my-connector-plugin/90e04094' \\",
+                "      && 'find' '/tmp/artifacts/my-connector-plugin/90e04094' '-type' 'l' | 'xargs' 'rm' '-f' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/90e04094.zip'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -302,16 +298,16 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/638bd501' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz' 'https://mydomain.tld/my2.tgz' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/638bd501.tgz' > '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz.sha512' \\",
-                "      && 'tar' 'xvfz' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz' '-C' '/opt/kafka/plugins/my-connector-plugin/638bd501' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/638bd501' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/638bd501.tgz' 'https://mydomain.tld/my2.tgz' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/638bd501.tgz' > '/tmp/artifacts/my-connector-plugin/638bd501.tgz.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/638bd501.tgz.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/638bd501.tgz.sha512' \\",
+                "      && 'tar' 'xvfz' '/tmp/artifacts/my-connector-plugin/638bd501.tgz' '-C' '/tmp/artifacts/my-connector-plugin/638bd501' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/638bd501.tgz'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -325,20 +321,20 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/6718766b' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/6718766b.tgz' 'https://mydomain.tld/my.tgz' \\",
-                "      && 'tar' 'xvfz' '/opt/kafka/plugins/my-connector-plugin/6718766b.tgz' '-C' '/opt/kafka/plugins/my-connector-plugin/6718766b' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/6718766b.tgz'",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/638bd501' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz' 'https://mydomain.tld/my2.tgz' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/638bd501.tgz' > '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz.sha512' \\",
-                "      && 'tar' 'xvfz' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz' '-C' '/opt/kafka/plugins/my-connector-plugin/638bd501' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/638bd501.tgz'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/6718766b' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/6718766b.tgz' 'https://mydomain.tld/my.tgz' \\",
+                "      && 'tar' 'xvfz' '/tmp/artifacts/my-connector-plugin/6718766b.tgz' '-C' '/tmp/artifacts/my-connector-plugin/6718766b' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/6718766b.tgz'",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/638bd501' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/638bd501.tgz' 'https://mydomain.tld/my2.tgz' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/638bd501.tgz' > '/tmp/artifacts/my-connector-plugin/638bd501.tgz.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/638bd501.tgz.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/638bd501.tgz.sha512' \\",
+                "      && 'tar' 'xvfz' '/tmp/artifacts/my-connector-plugin/638bd501.tgz' '-C' '/tmp/artifacts/my-connector-plugin/638bd501' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/638bd501.tgz'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -352,22 +348,22 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/d8d533bc' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/d8d533bc.zip' 'https://mydomain.tld/my.zip' \\",
-                "      && 'unzip' '/opt/kafka/plugins/my-connector-plugin/d8d533bc.zip' '-d' '/opt/kafka/plugins/my-connector-plugin/d8d533bc' \\",
-                "      && 'find' '/opt/kafka/plugins/my-connector-plugin/d8d533bc' '-type' 'l' | 'xargs' 'rm' '-f' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/d8d533bc.zip'",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/90e04094' \\",
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip' 'https://mydomain.tld/my2.zip' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/90e04094.zip' > '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'unzip' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip' '-d' '/opt/kafka/plugins/my-connector-plugin/90e04094' \\",
-                "      && 'find' '/opt/kafka/plugins/my-connector-plugin/90e04094' '-type' 'l' | 'xargs' 'rm' '-f' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/d8d533bc' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/d8d533bc.zip' 'https://mydomain.tld/my.zip' \\",
+                "      && 'unzip' '/tmp/artifacts/my-connector-plugin/d8d533bc.zip' '-d' '/tmp/artifacts/my-connector-plugin/d8d533bc' \\",
+                "      && 'find' '/tmp/artifacts/my-connector-plugin/d8d533bc' '-type' 'l' | 'xargs' 'rm' '-f' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/d8d533bc.zip'",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/90e04094' \\",
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/90e04094.zip' 'https://mydomain.tld/my2.zip' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/90e04094.zip' > '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'unzip' '/tmp/artifacts/my-connector-plugin/90e04094.zip' '-d' '/tmp/artifacts/my-connector-plugin/90e04094' \\",
+                "      && 'find' '/tmp/artifacts/my-connector-plugin/90e04094' '-type' 'l' | 'xargs' 'rm' '-f' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/90e04094.zip'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -388,23 +384,24 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "##############################\n" +
                 "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
+                "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/51e5038c' \\\n" +
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/51e5038c/51e5038c.jar' 'https://mydomain.tld/my.jar'\n" +
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/51e5038c' \\\n" +
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/51e5038c/51e5038c.jar' 'https://mydomain.tld/my.jar'\n" +
                 "\n" +
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/0df6d15c' \\\n" +
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar' 'https://mydomain.tld/my2.jar' \\\n" +
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar' > '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\\n" +
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\\n" +
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512'\n" +
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/0df6d15c' \\\n" +
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar' 'https://mydomain.tld/my2.jar' \\\n" +
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar' > '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\\n" +
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512' \\\n" +
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/0df6d15c/0df6d15c.jar.sha512'\n" +
                 "\n" +
-                "USER 1001\n\n"));
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
+                "\n"));
     }
 
     @Test
@@ -478,19 +475,19 @@ public class KafkaConnectDockerfileTest {
 
         KafkaConnectDockerfile df = new KafkaConnectDockerfile("myImage:latest", connectBuild, SHARED_ENV_PROVIDER);
 
-        assertThat(df.getDockerfile(), isEquivalent("FROM myImage:latest",
-                "USER root:root",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/90e04094' \\",
-                "      && 'curl' '-f' '-k' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip' 'https://mydomain.tld/my2.zip' \\",
-                "      && 'echo' 'sha-512-checksum /opt/kafka/plugins/my-connector-plugin/90e04094.zip' > '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'sha512sum' '-c' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'rm' '-f' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip.sha512' \\",
-                "      && 'unzip' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip' '-d' '/opt/kafka/plugins/my-connector-plugin/90e04094' \\",
-                "      && 'find' '/opt/kafka/plugins/my-connector-plugin/90e04094' '-type' 'l' | 'xargs' 'rm' '-f' \\",
-                "      && 'rm' '-vf' '/opt/kafka/plugins/my-connector-plugin/90e04094.zip'",
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/2c3b64c7' \\",
-                "      && 'curl' '-f' '-k' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/2c3b64c7/my.so' 'https://mydomain.tld/download?artifact=my.so'",
-                "USER 1001"));
+        assertThat(df.getDockerfile(), isEquivalent("FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/90e04094' \\",
+                "      && 'curl' '-f' '-k' '-L' '--output' '/tmp/artifacts/my-connector-plugin/90e04094.zip' 'https://mydomain.tld/my2.zip' \\",
+                "      && 'echo' 'sha-512-checksum /tmp/artifacts/my-connector-plugin/90e04094.zip' > '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'sha512sum' '-c' '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'rm' '-f' '/tmp/artifacts/my-connector-plugin/90e04094.zip.sha512' \\",
+                "      && 'unzip' '/tmp/artifacts/my-connector-plugin/90e04094.zip' '-d' '/tmp/artifacts/my-connector-plugin/90e04094' \\",
+                "      && 'find' '/tmp/artifacts/my-connector-plugin/90e04094' '-type' 'l' | 'xargs' 'rm' '-f' \\",
+                "      && 'rm' '-vf' '/tmp/artifacts/my-connector-plugin/90e04094.zip'",
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/2c3b64c7' \\",
+                "      && 'curl' '-f' '-k' '-L' '--output' '/tmp/artifacts/my-connector-plugin/2c3b64c7/my.so' 'https://mydomain.tld/download?artifact=my.so'",
+                "FROM myImage:latest",
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/"));
     }
 
     @Test
@@ -533,37 +530,32 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/9983060e/pom.xml' 'https://repo1.maven.org/maven2/g2/a2/v2/a2-v2.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/9983060e.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/9983060e.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/9983060e' '-DincludeScope=' '-f' '/tmp/my-connector-plugin/9983060e/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/9983060e/a2-v2.jar' 'https://repo1.maven.org/maven2/g2/a2/v2/a2-v2.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/my-connector-plugin/9bb2fd11' \\\n" +
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/my-connector-plugin/9bb2fd11/9bb2fd11.jar' 'http://url.com/ar.jar'\n" +
+                "RUN 'mkdir' '-p' '/tmp/artifacts/my-connector-plugin/9bb2fd11' \\\n" +
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/my-connector-plugin/9bb2fd11/9bb2fd11.jar' 'http://url.com/ar.jar'\n" +
                 "\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/9983060e' '/opt/kafka/plugins/my-connector-plugin/9983060e'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/9983060e/pom.xml' 'https://repo1.maven.org/maven2/g2/a2/v2/a2-v2.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/9983060e/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/9983060e/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/9983060e' '-DincludeScope=' '-f' '/tmp/maven/my-connector-plugin/9983060e/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/9983060e/a2-v2.jar' 'https://repo1.maven.org/maven2/g2/a2/v2/a2-v2.jar'\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin other-connector-plugin\n" +
                 "##########\n" +
-                "RUN 'mkdir' '-p' '/opt/kafka/plugins/other-connector-plugin/9bb2fd11' \\\n" +
-                "      && 'curl' '-f' '-L' '--output' '/opt/kafka/plugins/other-connector-plugin/9bb2fd11/9bb2fd11.jar' 'http://url.com/ar.jar'\n" +
+                "RUN 'mkdir' '-p' '/tmp/artifacts/other-connector-plugin/9bb2fd11' \\\n" +
+                "      && 'curl' '-f' '-L' '--output' '/tmp/artifacts/other-connector-plugin/9bb2fd11/9bb2fd11.jar' 'http://url.com/ar.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 
@@ -594,21 +586,18 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://my-maven-repository.com/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://my-maven-repository.com/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://my-maven-repository.com/maven2/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://my-maven-repository.com/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://my-maven-repository.com/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://my-maven-repository.com/maven2/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 
@@ -639,21 +628,18 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><mirrors><mirror><id>strimzi-mirror-0</id><url>https://nexus.internal.example.com/repository/maven-public/</url><mirrorOf>*</mirrorOf></mirror></mirrors><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><mirrors><mirror><id>strimzi-mirror-0</id><url>https://nexus.internal.example.com/repository/maven-public/</url><mirrorOf>*</mirrorOf></mirror></mirrors><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 
@@ -686,21 +672,18 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><mirrors><mirror><id>strimzi-mirror-0</id><url>https://mirror-one.example.com/maven2/</url><mirrorOf>*</mirrorOf></mirror><mirror><id>strimzi-mirror-1</id><url>https://mirror-two.example.com/maven2/</url><mirrorOf>*</mirrorOf></mirror></mirrors><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><mirrors><mirror><id>strimzi-mirror-0</id><url>https://mirror-one.example.com/maven2/</url><mirrorOf>*</mirrorOf></mirror><mirror><id>strimzi-mirror-1</id><url>https://mirror-two.example.com/maven2/</url><mirrorOf>*</mirrorOf></mirror></mirrors><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 
@@ -731,21 +714,18 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><mirrors><mirror><id>strimzi-mirror-0</id><url>https://mirror.example.com/maven2&lt;/hack&gt;&quot;/repo</url><mirrorOf>*</mirrorOf></mirror></mirrors><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><mirrors><mirror><id>strimzi-mirror-0</id><url>https://mirror.example.com/maven2&lt;/hack&gt;&quot;/repo</url><mirrorOf>*</mirrorOf></mirror></mirrors><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 
@@ -776,21 +756,18 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 
@@ -822,21 +799,18 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-k' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://my-maven-repository.com/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://my-maven-repository.com/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-Daether.connector.https.securityMode=insecure' '-Dmaven.wagon.http.ssl.insecure=true' '-Dmaven.wagon.http.ssl.allowall=true' '-Dmaven.wagon.http.ssl.ignore.validity.dates=true' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-k' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://my-maven-repository.com/maven2/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-k' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://my-maven-repository.com/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://my-maven-repository.com/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-Daether.connector.https.securityMode=insecure' '-Dmaven.wagon.http.ssl.insecure=true' '-Dmaven.wagon.http.ssl.allowall=true' '-Dmaven.wagon.http.ssl.ignore.validity.dates=true' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-k' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://my-maven-repository.com/maven2/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 
@@ -867,21 +841,18 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://my-maven-repository.com/maven2</hack>\"/repo/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://my-maven-repository.com/maven2&lt;/hack&gt;&quot;/repo/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://my-maven-repository.com/maven2</hack>\"/repo/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://my-maven-repository.com/maven2</hack>\"/repo/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://my-maven-repository.com/maven2&lt;/hack&gt;&quot;/repo/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://my-maven-repository.com/maven2</hack>\"/repo/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 
@@ -911,21 +882,18 @@ public class KafkaConnectDockerfileTest {
                 "##############################\n" +
                 "\n" +
                 "FROM quay.io/strimzi/maven-builder:latest AS downloadArtifacts\n" +
-                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
-                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/64cebd9c.xml' \\\n" +
-                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/64cebd9c.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=runtime' '-f' '/tmp/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
-                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
-                "\n" +
-                "FROM myImage:latest\n" +
-                "\n" +
-                "USER root:root\n" +
                 "\n" +
                 "##########\n" +
                 "# Connector plugin my-connector-plugin\n" +
                 "##########\n" +
-                "COPY --from=downloadArtifacts '/tmp/artifacts/my-connector-plugin/64cebd9c' '/opt/kafka/plugins/my-connector-plugin/64cebd9c'\n" +
+                "RUN 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.pom' \\\n" +
+                "      && 'echo' '<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>https://repo1.maven.org/maven2/</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>' > '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' \\\n" +
+                "      && 'mvn' 'dependency:copy-dependencies' '-s' '/tmp/maven/my-connector-plugin/64cebd9c/settings.xml' '-DoutputDirectory=/tmp/artifacts/my-connector-plugin/64cebd9c' '-DincludeScope=runtime' '-f' '/tmp/maven/my-connector-plugin/64cebd9c/pom.xml' \\\n" +
+                "      && 'curl' '-f' '-L' '--create-dirs' '--output' '/tmp/artifacts/my-connector-plugin/64cebd9c/a1-v1.jar' 'https://repo1.maven.org/maven2/g1/a1/v1/a1-v1.jar'\n" +
                 "\n" +
-                "USER 1001\n" +
+                "FROM myImage:latest\n" +
+                "\n" +
+                "COPY --from=downloadArtifacts /tmp/artifacts/ /opt/kafka/plugins/\n" +
                 "\n"));
     }
 }

@@ -32,6 +32,8 @@ RUN microdnf install \
         maven-openjdk${JAVA_VERSION} \
         # Required to download files from the internet (e.g. connectors)
         curl-minimal \
+        # Required to unpack connector archives and remove symlinks from ZIP artifacts
+        tar gzip unzip findutils \
         # Required for entrypoint scripts
         bash \
         # Required for timezone configuration
