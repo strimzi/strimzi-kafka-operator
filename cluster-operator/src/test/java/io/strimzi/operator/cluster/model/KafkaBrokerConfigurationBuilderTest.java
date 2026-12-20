@@ -45,9 +45,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -58,6 +61,7 @@ import static java.util.Collections.singletonList;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
+import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -2235,6 +2239,29 @@ public class KafkaBrokerConfigurationBuilderTest {
                 "remote.log.storage.manager.impl.prefix=rsm.config.",
                 "rsm.config.storage.bucket.name=my-bucket"
         ));
+    }
+
+    @Test
+    public void testWithTieredStorageWithLineBreaks() throws IOException {
+        String configuration = new KafkaBrokerConfigurationBuilder(Reconciliation.DUMMY_RECONCILIATION, NODE_REF, KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT, KafkaClusterDeployedComponents.ALL)
+                .withTieredStorage("test-cluster-1", new TieredStorageCustomBuilder()
+                        .withNewRemoteStorageManager()
+                            .withClassName("com.example.MyRsm\nlisteners=EVIL://:9999")
+                            .withClassPath("/opt/kafka/plugins/*")
+                            .withConfig(Map.of("storage.bucket.name\rauthorizer.class.name", "my-bucket",
+                                    "storage.region", "eu\nsuper.users=User:evil"))
+                        .endRemoteStorageManager()
+                        .build())
+                .build();
+
+        Properties parsed = new Properties();
+        parsed.load(new StringReader(configuration));
+        assertThat(parsed.getProperty("listeners"), is(nullValue()));
+        assertThat(parsed.getProperty("authorizer.class.name"), is(nullValue()));
+        assertThat(parsed.getProperty("super.users"), is(nullValue()));
+        assertThat(parsed.getProperty("remote.log.storage.manager.class.name"), is("com.example.MyRsm\nlisteners=EVIL://:9999"));
+        assertThat(parsed.getProperty("rsm.config.storage.bucket.name\rauthorizer.class.name"), is("my-bucket"));
+        assertThat(parsed.getProperty("rsm.config.storage.region"), is("eu\nsuper.users=User:evil"));
     }
 
     @Test

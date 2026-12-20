@@ -9,15 +9,14 @@ import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.MtlsAuthenticationConfiguration;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.ServiceAccountAuthenticationConfiguration;
+import io.strimzi.operator.common.model.PropertiesWriter;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
 
 /**
  * This class is used to generate the Kafka Admin client configuration used by Extra Metrics to connect to the Kafka
  * cluster. The configuration is passed to Extra Metrics as is in an environment variable. The certificates are not
  * part of the configuration. They are loaded by the Kubernetes Secret config provider. This class is using the builder
- * pattern to make it easy to test the different parts. To generate the configuration, it is using the PrintWriter.
+ * pattern to make it easy to test the different parts. To generate the configuration, it is using the PropertiesWriter.
  */
 public class ExtraMetricsConfigurationBuilder {
     // the secrets file template: <namespace>/<secret_name>:<secret_key>
@@ -25,8 +24,7 @@ public class ExtraMetricsConfigurationBuilder {
 
     private final String namespace;
     private final String clusterName;
-    private final StringWriter stringWriter = new StringWriter();
-    private final PrintWriter writer = new PrintWriter(stringWriter);
+    private final PropertiesWriter writer = new PropertiesWriter();
 
     /**
      * Extra Metrics configuration builder constructor. It configures the bootstrap servers pointing to the replication
@@ -39,7 +37,7 @@ public class ExtraMetricsConfigurationBuilder {
         this.namespace = namespace;
         this.clusterName = clusterName;
 
-        writer.println("bootstrap.servers=" + KafkaResources.bootstrapServiceName(clusterName) + ":" + KafkaCluster.REPLICATION_PORT);
+        writer.option("bootstrap.servers", KafkaResources.bootstrapServiceName(clusterName) + ":" + KafkaCluster.REPLICATION_PORT);
     }
 
     /**
@@ -56,28 +54,28 @@ public class ExtraMetricsConfigurationBuilder {
         boolean tls = securityContext.usesTlsEncryption();
         boolean serviceAccount = securityContext.authentication() instanceof ServiceAccountAuthenticationConfiguration;
 
-        writer.println("security.protocol=" + (serviceAccount ? "SASL_" : "") + (tls ? "SSL" : "PLAINTEXT"));
+        writer.option("security.protocol", (serviceAccount ? "SASL_" : "") + (tls ? "SSL" : "PLAINTEXT"));
 
         if (tls) {
-            writer.println("ssl.truststore.type=PEM");
-            writer.println("ssl.truststore.certificates=" + secretPlaceholder(KafkaResources.trustBundleSecretName(clusterName), "cluster-ca.crt"));
+            writer.option("ssl.truststore.type", "PEM");
+            writer.option("ssl.truststore.certificates", secretPlaceholder(KafkaResources.trustBundleSecretName(clusterName), "cluster-ca.crt"));
         }
 
         if (securityContext.authentication() instanceof MtlsAuthenticationConfiguration) {
             // mTLS can be used only with TLS encryption
-            writer.println("ssl.keystore.type=PEM");
-            writer.println("ssl.keystore.certificate.chain=" + secretPlaceholder(ExtraMetricsResources.secretName(clusterName), "extra-metrics.crt"));
-            writer.println("ssl.keystore.key=" + secretPlaceholder(ExtraMetricsResources.secretName(clusterName), "extra-metrics.key"));
+            writer.option("ssl.keystore.type", "PEM");
+            writer.option("ssl.keystore.certificate.chain", secretPlaceholder(ExtraMetricsResources.secretName(clusterName), "extra-metrics.crt"));
+            writer.option("ssl.keystore.key", secretPlaceholder(ExtraMetricsResources.secretName(clusterName), "extra-metrics.key"));
         } else if (serviceAccount) {
-            writer.println("sasl.mechanism=OAUTHBEARER");
-            writer.println("sasl.login.callback.handler.class=io.strimzi.kafka.oauth.client.JaasClientOauthLoginCallbackHandler");
-            writer.println("sasl.jaas.config=org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required oauth.access.token.location=\"/var/run/secrets/strimzi.io/token\";");
+            writer.option("sasl.mechanism", "OAUTHBEARER");
+            writer.option("sasl.login.callback.handler.class", "io.strimzi.kafka.oauth.client.JaasClientOauthLoginCallbackHandler");
+            writer.option("sasl.jaas.config", "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required oauth.access.token.location=\"/var/run/secrets/strimzi.io/token\";");
         }
 
         if (tls) {
             // The config provider is needed only when some values are loaded from Secrets
-            writer.println("config.providers=strimzisecrets");
-            writer.println("config.providers.strimzisecrets.class=io.strimzi.kafka.KubernetesSecretConfigProvider");
+            writer.option("config.providers", "strimzisecrets");
+            writer.option("config.providers.strimzisecrets.class", "io.strimzi.kafka.KubernetesSecretConfigProvider");
         }
 
         return this;
@@ -85,7 +83,7 @@ public class ExtraMetricsConfigurationBuilder {
 
     /**
      * Configures the user-provided Admin client options. They have to be added last. Forbidden options (connection,
-     * security, and config providers) are already filtered out, and getConfiguration() escapes keys and values in the
+     * security, and config providers) are already filtered out, and the PropertiesWriter escapes keys and values in the
      * properties format, so a user value cannot inject additional lines that would override the generated options.
      *
      * @param userConfiguration     User-provided Admin client configuration or null if not configured
@@ -94,7 +92,7 @@ public class ExtraMetricsConfigurationBuilder {
      */
     public ExtraMetricsConfigurationBuilder withUserConfiguration(ExtraMetricsAdminClientConfiguration userConfiguration) {
         if (userConfiguration != null) {
-            writer.print(userConfiguration.getConfiguration());
+            writer.options(userConfiguration.asOrderedProperties());
         }
 
         return this;
@@ -106,8 +104,7 @@ public class ExtraMetricsConfigurationBuilder {
      * @return  Kafka Admin client configuration as a multi-line string with key=value pairs
      */
     public String build() {
-        writer.flush();
-        return stringWriter.toString();
+        return writer.toString();
     }
 
     private String secretPlaceholder(String secretName, String key) {

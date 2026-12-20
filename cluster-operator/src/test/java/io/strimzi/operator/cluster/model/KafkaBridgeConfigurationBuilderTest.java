@@ -36,11 +36,15 @@ import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterModel;
 import io.strimzi.operator.common.Reconciliation;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import static io.strimzi.operator.cluster.TestUtils.IsEquivalent.isEquivalent;
 import static org.hamcrest.CoreMatchers.containsString;
+import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.MatcherAssert.assertThat;
 
@@ -353,6 +357,26 @@ public class KafkaBridgeConfigurationBuilderTest {
                 "kafka.producer.config.providers.env.class=org.apache.kafka.common.config.provider.EnvVarConfigProvider",
                 "kafka.producer.config.providers.strimzisecrets.class=io.strimzi.kafka.KubernetesSecretConfigProvider"
         ));
+    }
+
+    @Test
+    public void testKafkaProducerWithLineBreaks() throws IOException {
+        KafkaBridgeProducerSpec kafkaBridgeProducer = new KafkaBridgeProducerSpecBuilder()
+                .withConfig(
+                        Map.of(
+                                "acks\rkafka.security.protocol", "SSL",
+                                "linger.ms", "100\nkafka.security.protocol=SSL"
+                        ))
+                .build();
+        String configuration = new KafkaBridgeConfigurationBuilder(Reconciliation.DUMMY_RECONCILIATION, BRIDGE_CLUSTER, BRIDGE_BOOTSTRAP_SERVERS)
+                .withKafkaProducer(kafkaBridgeProducer)
+                .build();
+
+        Properties parsed = new Properties();
+        parsed.load(new StringReader(configuration));
+        assertThat(parsed.getProperty("kafka.security.protocol"), is("PLAINTEXT"));
+        assertThat(parsed.getProperty("kafka.producer.linger.ms"), is("100\nkafka.security.protocol=SSL"));
+        assertThat(parsed.getProperty("kafka.producer.acks\rkafka.security.protocol"), is("SSL"));
     }
 
     @Test
