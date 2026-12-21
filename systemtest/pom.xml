@@ -368,8 +368,15 @@
         -->
         <profile>
             <id>coverage</id>
+            <!-- TEMPORARY, DO NOT MERGE: turn coverage on in CI, where the workflow passes only -P<test profile> -->
+            <activation>
+                <property>
+                    <name>!skipCoverage</name>
+                </property>
+            </activation>
             <properties>
-                <coverage.dir>${project.build.directory}/coverage</coverage.dir>
+                <!-- TEMPORARY, DO NOT MERGE: under TEST_LOG_DIR (systemtest-logs), which CI uploads as an artifact -->
+                <coverage.dir>${strimziRootDirectory}/systemtest-logs/coverage</coverage.dir>
             </properties>
             <build>
                 <plugins>
