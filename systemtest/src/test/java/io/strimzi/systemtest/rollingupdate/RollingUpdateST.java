@@ -36,6 +36,7 @@ import io.strimzi.systemtest.templates.crd.KafkaTopicTemplates;
 import io.strimzi.systemtest.templates.crd.KafkaUserTemplates;
 import io.strimzi.systemtest.templates.specific.ScraperTemplates;
 import io.strimzi.systemtest.utils.ClientUtils;
+import io.strimzi.systemtest.utils.CoverageUtils;
 import io.strimzi.systemtest.utils.RollingUpdateUtils;
 import io.strimzi.systemtest.utils.StUtils;
 import io.strimzi.systemtest.utils.VerificationUtils;
@@ -333,6 +334,7 @@ class RollingUpdateST extends AbstractST {
         LabelSelector coLabelSelector = KubeResourceManager.get().kubeClient().getClient().apps().deployments().inNamespace(SetupClusterOperator.getInstance().getOperatorNamespace()).withName(SetupClusterOperator.getInstance().getOperatorDeploymentName()).get().getSpec().getSelector();
         LOGGER.info("Deleting Cluster Operator Pod with labels {}", coLabelSelector);
         List<Pod> coPod = KubeResourceManager.get().kubeClient().listPods(SetupClusterOperator.getInstance().getOperatorNamespace(), coLabelSelector);
+        CoverageUtils.dumpNamespace(SetupClusterOperator.getInstance().getOperatorNamespace(), "before deleting the Cluster Operator Pod");
         KubeResourceManager.get().deleteResourceWithoutWait(coPod.get(0));
         LOGGER.info("Cluster Operator Pod deleted");
 
@@ -344,6 +346,7 @@ class RollingUpdateST extends AbstractST {
 
         LOGGER.info("Deleting Cluster Operator Pod with labels {}, while Rolling update rolls Kafka Pods", coLabelSelector);
         coPod = KubeResourceManager.get().kubeClient().listPods(SetupClusterOperator.getInstance().getOperatorNamespace(), coLabelSelector);
+        CoverageUtils.dumpNamespace(SetupClusterOperator.getInstance().getOperatorNamespace(), "before deleting the Cluster Operator Pod");
         KubeResourceManager.get().deleteResourceWithoutWait(coPod.get(0));
         LOGGER.info("Cluster Operator Pod deleted");
 
