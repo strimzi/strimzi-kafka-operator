@@ -87,6 +87,9 @@ export KAFKA_OPTS
 # Configure Garbage Collection logging
 . ./set_kafka_gc_options.sh
 
+# Enable native access for unnamed modules to avoid warnings about restricted methods when compressions such as zstd are used
+export KAFKA_OPTS="${KAFKA_OPTS} --enable-native-access=ALL-UNNAMED"
+
 set -x
 
 # starting Kafka server with final configuration
