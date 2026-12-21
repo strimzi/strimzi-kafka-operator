@@ -184,7 +184,7 @@ public class ExtraMetricsReconciler {
                     }));
         } else {
             return CompletableFuture.allOf(
-                    clusterCa.cleanupEndEntityCert(ExtraMetricsResources.secretName(reconciliation.name())).toCompletableFuture(),
+                    clusterCa.deleteAllCertResourcesForEntity(ExtraMetricsResources.secretName(reconciliation.name())).toCompletableFuture(),
                     secretOperator.reconcile(reconciliation, reconciliation.namespace(), ExtraMetricsResources.secretName(reconciliation.name()), null).toCompletableFuture()
             ).thenApply(i -> null);
         }
