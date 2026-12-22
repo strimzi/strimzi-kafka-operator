@@ -263,12 +263,25 @@ public class KafkaAutoRebalancingReconciler {
     private CompletionStage<Void> onRebalanceOnScaleDown(ScalingNodes scalingNodes) {
         return getKafkaRebalance(reconciliation.namespace(), reconciliation.name(), KafkaAutoRebalanceMode.REMOVE_BROKERS)
                 .thenCompose(kafkaRebalance -> {
+                    if (kafkaRebalance == null) {
+                        // the KafkaRebalance custom resource was deleted, transition to Idle but keep the modes to allow the next
+                        // reconciliation to start the auto-rebalancing again
+                        LOGGER.infoCr(reconciliation, "KafkaRebalance resource for auto-rebalance on scaling down not found, transitioning to Idle");
+                        updateStatus(kafkaAutoRebalanceStatus, KafkaAutoRebalanceState.Idle, scalingNodes);
+                        return CompletableFuture.completedFuture(null);
+                    }
 
                     KafkaRebalanceState kafkaRebalanceState = KafkaRebalanceUtils.rebalanceState(kafkaRebalance.getStatus());
                     LOGGER.infoCr(reconciliation, "Auto-rebalance on scaling down with KafkaRebalance {}/{} in state [{}]",
                             kafkaRebalance.getMetadata().getNamespace(),
                             kafkaRebalance.getMetadata().getName(),
                             kafkaRebalanceState);
+                    if (kafkaRebalanceState == null) {
+                        // the KafkaRebalance status is not set yet (i.e. the first Cruise Control call is still in progress),
+                        // stay in RebalanceOnScaleDown and evaluate it on a later reconciliation
+                        updateStatus(kafkaAutoRebalanceStatus, KafkaAutoRebalanceState.RebalanceOnScaleDown, scalingNodes);
+                        return CompletableFuture.completedFuture(null);
+                    }
                     switch (kafkaRebalanceState) {
                         case Ready:
                             // check if Kafka.status.autoRebalance.modes[remove-brokers].brokers was updated compared to the current running rebalancing scale down.
@@ -353,12 +366,25 @@ public class KafkaAutoRebalancingReconciler {
     private CompletionStage<Void> onRebalanceOnScaleUp(ScalingNodes scalingNodes) {
         return getKafkaRebalance(reconciliation.namespace(), reconciliation.name(), KafkaAutoRebalanceMode.ADD_BROKERS)
                 .thenCompose(kafkaRebalance -> {
+                    if (kafkaRebalance == null) {
+                        // the KafkaRebalance custom resource was deleted, transition to Idle but keep the modes to allow the next
+                        // reconciliation to start the auto-rebalancing again
+                        LOGGER.infoCr(reconciliation, "KafkaRebalance resource for auto-rebalance on scaling up not found, transitioning to Idle");
+                        updateStatus(kafkaAutoRebalanceStatus, KafkaAutoRebalanceState.Idle, scalingNodes);
+                        return CompletableFuture.completedFuture(null);
+                    }
 
                     KafkaRebalanceState kafkaRebalanceState = KafkaRebalanceUtils.rebalanceState(kafkaRebalance.getStatus());
                     LOGGER.infoCr(reconciliation, "Auto-rebalance on scaling up with KafkaRebalance {}/{} in state [{}]",
                             kafkaRebalance.getMetadata().getNamespace(),
                             kafkaRebalance.getMetadata().getName(),
                             kafkaRebalanceState);
+                    if (kafkaRebalanceState == null) {
+                        // the KafkaRebalance status is not set yet (i.e. the first Cruise Control call is still in progress),
+                        // stay in RebalanceOnScaleUp and evaluate it on a later reconciliation
+                        updateStatus(kafkaAutoRebalanceStatus, KafkaAutoRebalanceState.RebalanceOnScaleUp, scalingNodes);
+                        return CompletableFuture.completedFuture(null);
+                    }
                     switch (kafkaRebalanceState) {
                         case Ready:
                             // if there is a queued rebalancing scale down (Kafka.status.autoRebalance.modes[remove-brokers] exists), start the
@@ -660,6 +686,10 @@ public class KafkaAutoRebalancingReconciler {
                             kafkaRebalance.getMetadata().getName(),
                             kafkaRebalanceState);
 
+                    if (kafkaRebalanceState == null) {
+                        // the KafkaRebalance status is not set yet, handle it as New so that scaling operations still take priority
+                        kafkaRebalanceState = KafkaRebalanceState.New;
+                    }
                     switch (kafkaRebalanceState) {
                         case Ready:
                             return deleteKafkaRebalance(kafkaRebalance)

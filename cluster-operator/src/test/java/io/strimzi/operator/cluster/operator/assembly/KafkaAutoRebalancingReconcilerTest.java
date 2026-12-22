@@ -212,6 +212,224 @@ public class KafkaAutoRebalancingReconcilerTest {
     }
 
     /**
+     * When the auto-rebalance state is RebalanceOnImbalance but the auto-rebalancing KafkaRebalance CR has no status yet,
+     * the reconciler stays in RebalanceOnImbalance and leaves the KafkaRebalance CR untouched.
+     */
+    @Test
+    public void testAutoRebalanceOnImbalanceKrWithoutStatus() {
+        KafkaRebalance kr = new KafkaRebalanceBuilder()
+                .withNewMetadata().withName(IMBALANCE_KR_NAME).withNamespace(NAMESPACE).endMetadata()
+                .withNewSpec().withMode(KafkaRebalanceMode.FULL).endSpec()
+                .build();
+        when(rebalanceOperator.getAsync(eq(NAMESPACE), eq(IMBALANCE_KR_NAME)))
+                .thenReturn(CompletableFuture.completedFuture(kr));
+
+        Kafka kafka = new KafkaBuilder(buildKafkaWithAutoRebalance(KafkaAutoRebalanceState.RebalanceOnImbalance, KafkaAutoRebalanceMode.IMBALANCE))
+                .editStatus()
+                    .editAutoRebalance()
+                        .withModes(new KafkaAutoRebalanceStatusBrokersBuilder().withMode(KafkaAutoRebalanceMode.IMBALANCE).build())
+                    .endAutoRebalance()
+                .endStatus()
+                .build();
+        KafkaStatus kafkaStatus = reconcile(buildReconciler(kafka, mockImbalanceDetector(null), Set.of()));
+
+        assertThat(kafkaStatus.getAutoRebalance().getState(), is(KafkaAutoRebalanceState.RebalanceOnImbalance));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.IMBALANCE));
+        verify(rebalanceOperator, never()).patchAsync(any(), any());
+        verify(rebalanceOperator, never()).createOrUpdate(any(), any());
+    }
+
+    /**
+     * When a scale-up is detected while the imbalance KafkaRebalance CR has no status yet, the reconciler stops and
+     * deletes it and starts the scale-up rebalance, so that the added nodes are not lost.
+     */
+    @Test
+    public void testAutoRebalanceOnImbalanceKrWithoutStatusInterruptedByScaleUp() {
+        KafkaRebalance kr = new KafkaRebalanceBuilder()
+                .withNewMetadata().withName(IMBALANCE_KR_NAME).withNamespace(NAMESPACE).endMetadata()
+                .withNewSpec().withMode(KafkaRebalanceMode.FULL).endSpec()
+                .build();
+        when(rebalanceOperator.getAsync(eq(NAMESPACE), eq(IMBALANCE_KR_NAME)))
+                .thenReturn(CompletableFuture.completedFuture(kr));
+        when(rebalanceOperator.patchAsync(any(), any()))
+                .thenReturn(CompletableFuture.completedFuture(kr));
+        when(rebalanceOperator.deleteAsync(any(), eq(NAMESPACE), eq(IMBALANCE_KR_NAME), eq(true)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        String scaleUpKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(CLUSTER_NAME, KafkaAutoRebalanceMode.ADD_BROKERS);
+        KafkaRebalance scaleUpKr = new KafkaRebalanceBuilder().withNewMetadata().withName(scaleUpKrName).endMetadata().build();
+        when(rebalanceOperator.createOrUpdate(any(), any()))
+                .thenReturn(CompletableFuture.completedFuture(ReconcileResult.created(scaleUpKr)));
+
+        // The input kafkaStatus has ADD_BROKERS mode, simulating the KafkaReconciler detecting a scale-up
+        KafkaStatus kafkaStatus = new KafkaStatus();
+        kafkaStatus.setAutoRebalance(new KafkaAutoRebalanceStatusBuilder()
+                .withModes(new KafkaAutoRebalanceStatusBrokersBuilder()
+                        .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)
+                        .withBrokers(List.of(5, 6))
+                        .build())
+                .build());
+
+        Kafka kafka = buildKafkaWithAutoRebalance(KafkaAutoRebalanceState.RebalanceOnImbalance, KafkaAutoRebalanceMode.IMBALANCE, KafkaAutoRebalanceMode.ADD_BROKERS);
+        buildReconciler(kafka, mockImbalanceDetector(null), Set.of()).reconcile(kafkaStatus).toCompletableFuture().join();
+
+        verify(rebalanceOperator).deleteAsync(any(), eq(NAMESPACE), eq(IMBALANCE_KR_NAME), eq(true));
+        assertThat(kafkaStatus.getAutoRebalance().getState(), is(KafkaAutoRebalanceState.RebalanceOnScaleUp));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.ADD_BROKERS));
+        assertThat(Set.copyOf(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers()), is(Set.of(5, 6)));
+    }
+
+    /**
+     * When the auto-rebalance state is RebalanceOnScaleDown but the auto-rebalancing KafkaRebalance CR has no status yet
+     * (i.e. the first Cruise Control call is still in progress), the reconciler stays in RebalanceOnScaleDown and
+     * leaves the KafkaRebalance CR untouched, so that it is evaluated on a later reconciliation.
+     */
+    @Test
+    public void testAutoRebalanceOnScaleDownKrWithoutStatus() {
+        String scaleDownKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(CLUSTER_NAME, KafkaAutoRebalanceMode.REMOVE_BROKERS);
+        KafkaRebalance kr = new KafkaRebalanceBuilder()
+                .withNewMetadata().withName(scaleDownKrName).withNamespace(NAMESPACE).endMetadata()
+                .withNewSpec().withMode(KafkaRebalanceMode.REMOVE_BROKERS).withBrokers(3).endSpec()
+                .build();
+        when(rebalanceOperator.getAsync(eq(NAMESPACE), eq(scaleDownKrName)))
+                .thenReturn(CompletableFuture.completedFuture(kr));
+
+        Kafka kafka = new KafkaBuilder(buildKafkaWithAutoRebalance(KafkaAutoRebalanceState.RebalanceOnScaleDown, KafkaAutoRebalanceMode.REMOVE_BROKERS))
+                .editStatus()
+                    .editAutoRebalance()
+                        .withModes(new KafkaAutoRebalanceStatusBrokersBuilder().withMode(KafkaAutoRebalanceMode.REMOVE_BROKERS).withBrokers(3).build())
+                    .endAutoRebalance()
+                .endStatus()
+                .build();
+        KafkaStatus kafkaStatus = reconcile(buildReconciler(kafka, mockImbalanceDetector(null), Set.of(3)));
+
+        assertThat(kafkaStatus.getAutoRebalance().getState(), is(KafkaAutoRebalanceState.RebalanceOnScaleDown));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.REMOVE_BROKERS));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers(), is(List.of(3)));
+        verify(rebalanceOperator, never()).patchAsync(any(), any());
+        verify(rebalanceOperator, never()).deleteAsync(any(), any(), any(), eq(true));
+        verify(rebalanceOperator, never()).createOrUpdate(any(), any());
+    }
+
+    /**
+     * When the auto-rebalance state is RebalanceOnScaleUp but the auto-rebalancing KafkaRebalance CR has no status yet
+     * (i.e. the first Cruise Control call is still in progress), the reconciler stays in RebalanceOnScaleUp, keeps
+     * the added nodes (including the ones added in the meantime) and leaves the KafkaRebalance CR untouched.
+     */
+    @Test
+    public void testAutoRebalanceOnScaleUpKrWithoutStatus() {
+        String scaleUpKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(CLUSTER_NAME, KafkaAutoRebalanceMode.ADD_BROKERS);
+        KafkaRebalance kr = new KafkaRebalanceBuilder()
+                .withNewMetadata().withName(scaleUpKrName).withNamespace(NAMESPACE).endMetadata()
+                .withNewSpec().withMode(KafkaRebalanceMode.ADD_BROKERS).withBrokers(5).endSpec()
+                .build();
+        when(rebalanceOperator.getAsync(eq(NAMESPACE), eq(scaleUpKrName)))
+                .thenReturn(CompletableFuture.completedFuture(kr));
+
+        Kafka kafka = new KafkaBuilder(buildKafkaWithAutoRebalance(KafkaAutoRebalanceState.RebalanceOnScaleUp, KafkaAutoRebalanceMode.ADD_BROKERS))
+                .editStatus()
+                    .editAutoRebalance()
+                        .withModes(new KafkaAutoRebalanceStatusBrokersBuilder().withMode(KafkaAutoRebalanceMode.ADD_BROKERS).withBrokers(5).build())
+                    .endAutoRebalance()
+                .endStatus()
+                .build();
+
+        // The input kafkaStatus has ADD_BROKERS mode with node 6 added in the meantime by the KafkaReconciler
+        KafkaStatus kafkaStatus = new KafkaStatus();
+        kafkaStatus.setAutoRebalance(new KafkaAutoRebalanceStatusBuilder()
+                .withModes(new KafkaAutoRebalanceStatusBrokersBuilder()
+                        .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)
+                        .withBrokers(List.of(5, 6))
+                        .build())
+                .build());
+        buildReconciler(kafka, mockImbalanceDetector(null), Set.of()).reconcile(kafkaStatus).toCompletableFuture().join();
+
+        assertThat(kafkaStatus.getAutoRebalance().getState(), is(KafkaAutoRebalanceState.RebalanceOnScaleUp));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.ADD_BROKERS));
+        assertThat(Set.copyOf(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers()), is(Set.of(5, 6)));
+        verify(rebalanceOperator, never()).patchAsync(any(), any());
+        verify(rebalanceOperator, never()).deleteAsync(any(), any(), any(), eq(true));
+        verify(rebalanceOperator, never()).createOrUpdate(any(), any());
+    }
+
+    /**
+     * When the auto-rebalance state is RebalanceOnScaleDown but the auto-rebalancing KafkaRebalance CR is missing
+     * (e.g. deleted externally), the reconciler transitions the auto-rebalance state back to Idle and keeps the
+     * scaling nodes, so that the next reconciliation creates a new KafkaRebalance CR and transitions to RebalanceOnScaleDown.
+     */
+    @Test
+    public void testAutoRebalanceOnScaleDownKrMissing() {
+        String scaleDownKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(CLUSTER_NAME, KafkaAutoRebalanceMode.REMOVE_BROKERS);
+        when(rebalanceOperator.getAsync(eq(NAMESPACE), eq(scaleDownKrName)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        Kafka kafka = buildKafkaWithAutoRebalance(KafkaAutoRebalanceState.RebalanceOnScaleDown, KafkaAutoRebalanceMode.REMOVE_BROKERS);
+        KafkaStatus kafkaStatus = reconcile(buildReconciler(kafka, mockImbalanceDetector(null), Set.of(3)));
+
+        assertThat(kafkaStatus.getAutoRebalance().getState(), is(KafkaAutoRebalanceState.Idle));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.REMOVE_BROKERS));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers(), is(List.of(3)));
+        verify(rebalanceOperator, never()).createOrUpdate(any(), any());
+
+        // next reconciliation from Idle creates a new KafkaRebalance CR
+        KafkaRebalance[] created = new KafkaRebalance[1];
+        when(rebalanceOperator.createOrUpdate(any(), any())).thenAnswer(invocation -> {
+            created[0] = invocation.getArgument(1);
+            return CompletableFuture.completedFuture(ReconcileResult.created(created[0]));
+        });
+        Kafka nextKafka = new KafkaBuilder(kafka).withStatus(kafkaStatus).build();
+        KafkaStatus nextKafkaStatus = reconcile(buildReconciler(nextKafka, mockImbalanceDetector(null), Set.of(3)));
+
+        assertThat(nextKafkaStatus.getAutoRebalance().getState(), is(KafkaAutoRebalanceState.RebalanceOnScaleDown));
+        assertThat(created[0].getMetadata().getName(), is(scaleDownKrName));
+        assertThat(created[0].getSpec().getMode(), is(KafkaRebalanceMode.REMOVE_BROKERS));
+        assertThat(created[0].getSpec().getBrokers(), is(List.of(3)));
+    }
+
+    /**
+     * When the auto-rebalance state is RebalanceOnScaleUp but the auto-rebalancing KafkaRebalance CR is missing
+     * (e.g. deleted externally), the reconciler transitions the auto-rebalance state back to Idle and keeps the
+     * added nodes, so that the next reconciliation creates a new KafkaRebalance CR and transitions to RebalanceOnScaleUp.
+     */
+    @Test
+    public void testAutoRebalanceOnScaleUpKrMissing() {
+        String scaleUpKrName = KafkaResources.autoRebalancingKafkaRebalanceResourceName(CLUSTER_NAME, KafkaAutoRebalanceMode.ADD_BROKERS);
+        when(rebalanceOperator.getAsync(eq(NAMESPACE), eq(scaleUpKrName)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        Kafka kafka = buildKafkaWithAutoRebalance(KafkaAutoRebalanceState.RebalanceOnScaleUp, KafkaAutoRebalanceMode.ADD_BROKERS);
+        KafkaStatus kafkaStatus = new KafkaStatus();
+        kafkaStatus.setAutoRebalance(new KafkaAutoRebalanceStatusBuilder()
+                .withModes(new KafkaAutoRebalanceStatusBrokersBuilder()
+                        .withMode(KafkaAutoRebalanceMode.ADD_BROKERS)
+                        .withBrokers(List.of(5, 6))
+                        .build())
+                .build());
+        buildReconciler(kafka, mockImbalanceDetector(null), Set.of()).reconcile(kafkaStatus).toCompletableFuture().join();
+
+        assertThat(kafkaStatus.getAutoRebalance().getState(), is(KafkaAutoRebalanceState.Idle));
+        assertThat(kafkaStatus.getAutoRebalance().getModes().get(0).getMode(), is(KafkaAutoRebalanceMode.ADD_BROKERS));
+        assertThat(Set.copyOf(kafkaStatus.getAutoRebalance().getModes().get(0).getBrokers()), is(Set.of(5, 6)));
+        verify(rebalanceOperator, never()).createOrUpdate(any(), any());
+
+        // next reconciliation from Idle creates a new KafkaRebalance CR, with no new added nodes from the KafkaReconciler
+        KafkaRebalance[] created = new KafkaRebalance[1];
+        when(rebalanceOperator.createOrUpdate(any(), any())).thenAnswer(invocation -> {
+            created[0] = invocation.getArgument(1);
+            return CompletableFuture.completedFuture(ReconcileResult.created(created[0]));
+        });
+        Kafka nextKafka = new KafkaBuilder(kafka).withStatus(kafkaStatus).build();
+        KafkaStatus nextKafkaStatus = new KafkaStatus();
+        KafkaRebalanceUtils.updateKafkaAutoRebalanceStatus(nextKafkaStatus, nextKafka.getStatus().getAutoRebalance(), Set.of());
+        buildReconciler(nextKafka, mockImbalanceDetector(null), Set.of()).reconcile(nextKafkaStatus).toCompletableFuture().join();
+
+        assertThat(nextKafkaStatus.getAutoRebalance().getState(), is(KafkaAutoRebalanceState.RebalanceOnScaleUp));
+        assertThat(created[0].getMetadata().getName(), is(scaleUpKrName));
+        assertThat(created[0].getSpec().getMode(), is(KafkaRebalanceMode.ADD_BROKERS));
+        assertThat(Set.copyOf(created[0].getSpec().getBrokers()), is(Set.of(5, 6)));
+    }
+
+    /**
      * When Cruise Control detects only unfixable goal violations, the auto-rebalance state stays Idle
      * and the reconciler does not create an auto-rebalancing KafkaRebalance CR.
      */
