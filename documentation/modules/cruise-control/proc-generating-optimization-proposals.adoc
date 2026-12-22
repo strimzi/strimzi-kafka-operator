@@ -211,8 +211,8 @@ kubectl describe kafkarebalance _<kafka_rebalance_resource_name>_
 Status:
   Conditions:
     Last Transition Time:  2020-05-19T13:50:12.533Z
-    Status:                ProposalReady
-    Type:                  State
+    Status:                True
+    Type:                  ProposalReady
   Observed Generation:     1
   Optimization Result:
     Data To Move MB:  0
