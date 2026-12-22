@@ -21,9 +21,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 /**
  * This class is used to generate the Dockerfile used by Kafka Connect Build. It takes the API definition with the
@@ -32,8 +30,8 @@ import java.util.stream.Collectors;
  */
 public class KafkaConnectDockerfile {
     private static final String BASE_PLUGIN_PATH = "/opt/kafka/plugins/";
-    private static final String ROOT_USER = "root:root";
-    private static final String NON_PRIVILEGED_USER = "1001";
+    private static final String ARTIFACTS_PATH = "/tmp/artifacts/";
+    private static final String DOWNLOAD_STAGE = "downloadArtifacts";
 
     private final String dockerfile;
 
@@ -105,7 +103,7 @@ public class KafkaConnectDockerfile {
     }
 
     /**
-     * Broker configuration template constructor
+     * Generates the Dockerfile used to build the Kafka Connect image.
      *
      * @param fromImage     Image which should be used as a base image in the FROM statement
      * @param connectBuild  The Build definition from the API
@@ -119,68 +117,26 @@ public class KafkaConnectDockerfile {
         PrintWriter writer = new PrintWriter(stringWriter);
 
         printHeader(writer); // Print initial comment
-        connectorPluginsPreStage(writer, connectBuild.getPlugins());
+        List<Plugin> plugins = connectBuild.getPlugins().stream()
+                .filter(plugin -> !plugin.getArtifacts().isEmpty())
+                .toList();
+        if (!plugins.isEmpty()) {
+            from(writer, mavenBuilder + " AS " + DOWNLOAD_STAGE);
+            proxy(writer, sharedEnvironmentProvider);
+            connectorPlugins(writer, plugins);
+        }
+
         from(writer, fromImage); // Create FROM statement
-        user(writer, ROOT_USER); // Switch to root user to be able to add plugins
-        proxy(writer, sharedEnvironmentProvider); // Configures proxy environment variables
-        connectorPlugins(writer, connectBuild.getPlugins());
-        user(writer, NON_PRIVILEGED_USER); // Switch back to the regular unprivileged user
+
+        // COPY plugins when needed
+        if (!plugins.isEmpty()) {
+            writer.println("COPY --from=" + DOWNLOAD_STAGE + " " + ARTIFACTS_PATH + " " + BASE_PLUGIN_PATH);
+            writer.println();
+        }
 
         dockerfile = stringWriter.toString();
 
         writer.close();
-    }
-
-    /**
-     * Generates initial stage for multi-stage build
-     * @param writer        Writer for printing the Docker commands
-     * @param plugins       List of plugins which should be added to the container image
-     */
-    private void connectorPluginsPreStage(PrintWriter writer, List<Plugin> plugins) {
-        Map<String, List<MavenArtifact>> artifactMap = plugins.stream().collect(Collectors.toMap(Plugin::getName,
-            plugin -> plugin.getArtifacts().stream().filter(artifact -> artifact instanceof MavenArtifact).map(artifact -> (MavenArtifact) artifact).collect(Collectors.toList())));
-        artifactMap.entrySet().removeIf(plugin -> plugin.getValue().isEmpty());
-
-        if (artifactMap.size() > 0) {
-            writer.println("FROM " + mavenBuilder + " AS downloadArtifacts");
-            artifactMap.forEach((plugin, mvnList) ->
-                mvnList.forEach(mvn -> {
-                    String repo = mvn.getRepository() == null ? MavenArtifact.DEFAULT_REPOSITORY : maybeAppendSlash(mvn.getRepository());
-                    String artifactHash = Util.hashStub(mvn.getGroup() + "/" + mvn.getArtifact() + "/" + mvn.getVersion());
-                    String artifactDir = plugin + "/" + artifactHash;
-
-                    // For handling custom repositories, we need to write custom Maven settings file
-                    String settingsFile = "/tmp/" + artifactHash + ".xml";
-                    String settingsXml = "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\">" + mirrors(mvn) + "<profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>" + escapeXml(repo) + "</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>";
-
-                    Cmd cmd;
-                    String includeScopeParam = "-DincludeScope=" + (mvn.getIncludeScope() != null ? mvn.getIncludeScope().toValue() : "");
-                    if (Boolean.TRUE.equals(mvn.getInsecure()))    {
-                        // Insecure download => disables TLS certificate checks in curl and Maven commands
-                        cmd = run("curl", "-f", "-k", "-L", "--create-dirs", "--output", "/tmp/" + artifactDir + "/pom.xml", assembleResourceUrl(repo, mvn, "pom"))
-                                .andRun("echo", settingsXml).redirectTo(settingsFile) // Create the settings file
-                                .andRun("mvn", "dependency:copy-dependencies", "-s", settingsFile,
-                                        "-DoutputDirectory=/tmp/artifacts/" + artifactDir, includeScopeParam, "-Daether.connector.https.securityMode=insecure",
-                                        "-Dmaven.wagon.http.ssl.insecure=true", "-Dmaven.wagon.http.ssl.allowall=true",
-                                        "-Dmaven.wagon.http.ssl.ignore.validity.dates=true", "-f", "/tmp/" + artifactDir + "/pom.xml")
-                                .andRun("curl", "-f", "-k", "-L", "--create-dirs", "--output",
-                                        "/tmp/artifacts/" + artifactDir + "/" + mvn.getArtifact() + "-" + mvn.getVersion() + ".jar",
-                                        assembleResourceUrl(repo, mvn, "jar"));
-                    } else {
-                        cmd = run("curl", "-f", "-L", "--create-dirs", "--output", "/tmp/" + artifactDir + "/pom.xml", assembleResourceUrl(repo, mvn, "pom"))
-                                .andRun("echo", settingsXml).redirectTo(settingsFile) // Create the settings file
-                                .andRun("mvn", "dependency:copy-dependencies", "-s", settingsFile,
-                                        "-DoutputDirectory=/tmp/artifacts/" + artifactDir, includeScopeParam, "-f", "/tmp/" + artifactDir + "/pom.xml")
-                                .andRun("curl", "-f", "-L", "--create-dirs", "--output",
-                                        "/tmp/artifacts/" + artifactDir + "/" + mvn.getArtifact() + "-" + mvn.getVersion() + ".jar",
-                                        assembleResourceUrl(repo, mvn, "jar"));
-                    }
-                    
-                    writer.append("RUN ").println(cmd);
-                    writer.println();
-                })
-            );
-        }
     }
 
     private String mirrors(MavenArtifact mvn) {
@@ -247,17 +203,6 @@ public class KafkaConnectDockerfile {
     }
 
     /**
-     * Generates the USER statement in the Dockerfile to switch the user under which the next commands will be running.
-     *
-     * @param writer    Writer for printing the Docker commands
-     * @param user      User to which the Dockefile should switch
-     */
-    private void user(PrintWriter writer, String user) {
-        writer.println("USER " + user);
-        writer.println();
-    }
-
-    /**
      * Adds the commands to download and possibly unpack the connector plugins
      *
      * @param writer    Writer for printing the Docker commands
@@ -279,7 +224,7 @@ public class KafkaConnectDockerfile {
     private void addPlugin(PrintWriter writer, Plugin plugin)    {
         printSectionHeader(writer, "Connector plugin " + plugin.getName());
 
-        String connectorPath = BASE_PLUGIN_PATH + plugin.getName();
+        String connectorPath = ARTIFACTS_PATH + plugin.getName();
 
         for (Artifact art : plugin.getArtifacts())  {
             if (art instanceof JarArtifact) {
@@ -410,7 +355,7 @@ public class KafkaConnectDockerfile {
     }
 
     /**
-     * Add command sequence for downloading and unpacking TAR.ZIP archives and checking their checksums.
+     * Add command sequence for downloading and unpacking ZIP archives and checking their checksums.
      *
      * @param writer            Writer for printing the Docker commands
      * @param connectorPath     Path where the connector to which this artifact belongs should be downloaded
@@ -450,10 +395,35 @@ public class KafkaConnectDockerfile {
      */
     private void addMavenArtifact(PrintWriter writer, String connectorName, MavenArtifact mvn) {
         checkGavIsPresent(mvn);
+        String repo = mvn.getRepository() == null ? MavenArtifact.DEFAULT_REPOSITORY : maybeAppendSlash(mvn.getRepository());
         String artifactHash = Util.hashStub(mvn.getGroup() + "/" + mvn.getArtifact() + "/" + mvn.getVersion());
+        String artifactDir = connectorName + "/" + artifactHash;
+        String outputDir = ARTIFACTS_PATH + artifactDir;
+        // Keep Maven build inputs outside the directory that is copied into the runtime image.
+        String workDir = "/tmp/maven/" + artifactDir;
+        String pomFile = workDir + "/pom.xml";
+        String settingsFile = workDir + "/settings.xml";
+        String jarFile = outputDir + "/" + mvn.getArtifact() + "-" + mvn.getVersion() + ".jar";
+        String settingsXml = "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\">" + mirrors(mvn) + "<profiles><profile><id>download</id><repositories><repository><id>custom-repo</id><url>" + escapeXml(repo) + "</url></repository></repositories></profile></profiles><activeProfiles><activeProfile>download</activeProfile></activeProfiles></settings>";
 
-        Cmd run = run("/tmp/artifacts/" + connectorName + "/" + artifactHash, BASE_PLUGIN_PATH + connectorName + "/" + artifactHash);
-        writer.append("COPY --from=downloadArtifacts ").println(run);
+        String includeScopeParam = "-DincludeScope=" + (mvn.getIncludeScope() != null ? mvn.getIncludeScope().toValue() : "");
+        Cmd cmd;
+        if (Boolean.TRUE.equals(mvn.getInsecure())) {
+            // Insecure download => disables TLS certificate checks in curl and Maven commands
+            cmd = run("curl", "-f", "-k", "-L", "--create-dirs", "--output", pomFile, assembleResourceUrl(repo, mvn, "pom"))
+                    .andRun("echo", settingsXml).redirectTo(settingsFile)
+                    .andRun("mvn", "dependency:copy-dependencies", "-s", settingsFile, "-DoutputDirectory=" + outputDir, includeScopeParam,
+                            "-Daether.connector.https.securityMode=insecure", "-Dmaven.wagon.http.ssl.insecure=true", "-Dmaven.wagon.http.ssl.allowall=true",
+                            "-Dmaven.wagon.http.ssl.ignore.validity.dates=true", "-f", pomFile)
+                    .andRun("curl", "-f", "-k", "-L", "--create-dirs", "--output", jarFile, assembleResourceUrl(repo, mvn, "jar"));
+        } else {
+            cmd = run("curl", "-f", "-L", "--create-dirs", "--output", pomFile, assembleResourceUrl(repo, mvn, "pom"))
+                    .andRun("echo", settingsXml).redirectTo(settingsFile)
+                    .andRun("mvn", "dependency:copy-dependencies", "-s", settingsFile, "-DoutputDirectory=" + outputDir, includeScopeParam, "-f", pomFile)
+                    .andRun("curl", "-f", "-L", "--create-dirs", "--output", jarFile, assembleResourceUrl(repo, mvn, "jar"));
+        }
+
+        writer.append("RUN ").println(cmd);
         writer.println();
     }
 
