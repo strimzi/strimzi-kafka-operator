@@ -162,7 +162,7 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
         when(rebalanceOperator.getAsync(eq(NAMESPACE), eq("my-template")))
                 .thenReturn(CompletableFuture.completedFuture(null));
 
-        List<String> result = detector(kafka).validateTemplateGoals("my-template").toCompletableFuture().join();
+        List<String> result = detector(kafka).findMissingAnomalyDetectionGoals("my-template").toCompletableFuture().join();
 
         assertThat(result.isEmpty(), is(true));
     }
@@ -177,7 +177,7 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
         when(rebalanceOperator.getAsync(eq(NAMESPACE), eq("my-template")))
                 .thenReturn(CompletableFuture.completedFuture(template));
 
-        List<String> result = detector(kafka).validateTemplateGoals("my-template").toCompletableFuture().join();
+        List<String> result = detector(kafka).findMissingAnomalyDetectionGoals("my-template").toCompletableFuture().join();
 
         assertThat(result.isEmpty(), is(true));
     }
@@ -200,7 +200,7 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
         when(rebalanceOperator.getAsync(eq(NAMESPACE), eq("my-template")))
                 .thenReturn(CompletableFuture.completedFuture(template));
 
-        List<String> result = detector(kafka).validateTemplateGoals("my-template").toCompletableFuture().join();
+        List<String> result = detector(kafka).findMissingAnomalyDetectionGoals("my-template").toCompletableFuture().join();
 
         assertThat(result.isEmpty(), is(true));
     }
@@ -218,7 +218,7 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
         when(rebalanceOperator.getAsync(eq(NAMESPACE), eq("my-template")))
                 .thenReturn(CompletableFuture.completedFuture(template));
 
-        List<String> result = detector(kafka).validateTemplateGoals("my-template").toCompletableFuture().join();
+        List<String> result = detector(kafka).findMissingAnomalyDetectionGoals("my-template").toCompletableFuture().join();
 
         assertThat(result.isEmpty(), is(false));
     }
@@ -240,7 +240,7 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
         when(rebalanceOperator.getAsync(eq(NAMESPACE), eq("my-template")))
                 .thenReturn(CompletableFuture.completedFuture(template));
 
-        List<String> result = detector(kafka).validateTemplateGoals("my-template").toCompletableFuture().join();
+        List<String> result = detector(kafka).findMissingAnomalyDetectionGoals("my-template").toCompletableFuture().join();
 
         assertThat(result.isEmpty(), is(true));
     }
@@ -260,7 +260,7 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
         when(rebalanceOperator.getAsync(eq(NAMESPACE), eq("my-template")))
                 .thenReturn(CompletableFuture.completedFuture(template));
 
-        List<String> result = detector(kafka).validateTemplateGoals("my-template").toCompletableFuture().join();
+        List<String> result = detector(kafka).findMissingAnomalyDetectionGoals("my-template").toCompletableFuture().join();
 
         assertThat(result.isEmpty(), is(true));
     }

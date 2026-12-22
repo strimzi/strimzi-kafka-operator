@@ -15,7 +15,6 @@ import io.strimzi.api.kafka.model.kafka.Kafka;
 import io.strimzi.api.kafka.model.kafka.KafkaList;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.CruiseControlResources;
-import io.strimzi.api.kafka.model.rebalance.BrokerAndVolumeIds;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalance;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceAnnotation;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceBuilder;
@@ -26,6 +25,7 @@ import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceSpec;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceState;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceStatus;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceStatusBuilder;
+import io.strimzi.api.kafka.model.rebalance.RebalanceNode;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.model.AbstractModel;
 import io.strimzi.operator.cluster.model.ConfigMapUtils;
@@ -40,20 +40,17 @@ import io.strimzi.operator.cluster.operator.resource.kubernetes.ConfigMapOperato
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.ReconciliationLogger;
-import io.strimzi.operator.common.cruisecontrol.AbstractRebalanceOptions;
-import io.strimzi.operator.common.cruisecontrol.AddBrokerOptions;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlRebalanceResponse;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlRestException;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlUserTasksResponse;
 import io.strimzi.operator.common.cruisecontrol.RebalanceOptions;
-import io.strimzi.operator.common.cruisecontrol.RemoveBrokerOptions;
-import io.strimzi.operator.common.cruisecontrol.RemoveDisksOptions;
 import io.strimzi.operator.common.model.InvalidResourceException;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.StatusUtils;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlLoadParameters;
+import io.strimzi.operator.common.model.cruisecontrol.CruiseControlParameters;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlRebalanceKeys;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlUserTaskStatus;
 import io.strimzi.operator.common.operator.resource.kubernetes.AbstractWatchableStatusedNamespacedResourceOperator;
@@ -73,6 +70,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -159,7 +157,7 @@ public class KafkaRebalanceAssemblyOperator
 
     private static final ReconciliationLogger LOGGER = ReconciliationLogger.create(KafkaRebalanceAssemblyOperator.class.getName());
     private static final JsonMapper JSON_MAPPER = new JsonMapper();
-
+    private static final Set<String> FORBIDDEN_PARAMETERS = Set.of(KafkaRebalanceSpec.FORBIDDEN_PARAMETERS.split(",\\s*"));
     /* test */ static final String BROKER_LOAD_KEY = "brokerLoad.json";
     private final CrdOperator<KubernetesClient, KafkaRebalance, KafkaRebalanceList> kafkaRebalanceOperator;
     private final CrdOperator<KubernetesClient, Kafka, KafkaList> kafkaOperator;
@@ -256,86 +254,108 @@ public class KafkaRebalanceAssemblyOperator
         return kafkaRebalance.getStatus();
     }
 
-    /* test */ AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> convertRebalanceSpecToRebalanceOptions(KafkaRebalanceSpec kafkaRebalanceSpec) {
+    /**
+     * Validates that the nodes field matches the requirements of the selected rebalance mode.
+     */
+    private static void validateNodesForMode(KafkaRebalanceMode mode, List<RebalanceNode> nodes) {
+        switch (mode) {
+            case FULL -> {
+                if (nodes != null && !nodes.isEmpty()) {
+                    throw new IllegalArgumentException("The `nodes` field is not supported in `full` mode. "
+                      + "Remove the `nodes` field to proceed.");
+                }
+            }
+            case ADD_BROKERS, REMOVE_BROKERS -> {
+                if (nodes == null || nodes.isEmpty()) {
+                    throw new IllegalArgumentException("The `nodes` field is required when using the "
+                      + mode.toValue() + " rebalancing mode.");
+                }
+                for (RebalanceNode node : nodes) {
+                    if (node.getBrokerId() == null) {
+                        throw new IllegalArgumentException("Each `nodes` entry must specify a `brokerId` in `"
+                          + mode.toValue() + "` mode.");
+                    }
+                    if (node.getVolumeIds() != null && !node.getVolumeIds().isEmpty()) {
+                        throw new IllegalArgumentException("The `volumeIds` field in `nodes` entries is not supported in" +
+                          " `" + mode.toValue() + "` mode. Remove `volumeIds` from all `nodes` entries to proceed.");
+                    }
+                }
+            }
+            case REMOVE_DISKS -> {
+                if (nodes == null || nodes.isEmpty()) {
+                    throw new IllegalArgumentException("The `nodes` field is required when using the "
+                      + mode.toValue() + " rebalancing mode.");
+                }
+                for (RebalanceNode node : nodes) {
+                    if (node.getBrokerId() == null) {
+                        throw new IllegalArgumentException("Each `nodes` entry must specify a `brokerId` in `"
+                          + mode.toValue() + "` mode.");
+                    }
+                    if (node.getVolumeIds() == null || node.getVolumeIds().isEmpty()) {
+                        throw new IllegalArgumentException("The `volumeIds` field is required on every `nodes` entry in `"
+                          + mode.toValue() + "` mode.");
+                    }
+                }
+            }
+            default -> throw new IllegalArgumentException("Unexpected rebalance mode: " + mode);
+        }
+    }
 
-        AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder;
+    private static void validateRebalanceDiskWithGoals(Map<String, String> config) {
+        if ("true".equalsIgnoreCase(config.get("rebalance_disk"))) {
+            String goalsValue = config.get("goals");
+            if (goalsValue != null && !goalsValue.isEmpty()) {
+                throw new IllegalArgumentException("The goals list should be empty when using the "
+                    + "`rebalance_disk: true` configuration for intra-broker disk balancing");
+            }
+        }
+    }
+
+    /**
+     * Filters forbidden config parameters from the KafkaRebalance config, logging a warning for each removed parameter.
+     *
+     * @param reconciliation    Reconciliation marker
+     * @param config            Config map to filter
+     *
+     * @return  A new map with forbidden parameters removed
+     */
+    private Map<String, String> filterForbiddenParameters(Reconciliation reconciliation, Map<String, String> config) {
+        if (config == null || config.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> filtered = new HashMap<>(config);
+        for (String forbiddenParameter : new ArrayList<>(filtered.keySet())) {
+            if (FORBIDDEN_PARAMETERS.contains(forbiddenParameter.toLowerCase(Locale.ENGLISH))) {
+                filtered.remove(forbiddenParameter);
+                LOGGER.warnCr(reconciliation, "The config parameter `{}` is forbidden because it is managed by the operator. "
+                    + "The parameter has been ignored.", forbiddenParameter);
+            }
+        }
+        return filtered;
+    }
+
+    /* test */ RebalanceOptions.RebalanceOptionsBuilder convertRebalanceSpecToRebalanceOptions(
+            Reconciliation reconciliation, KafkaRebalanceSpec kafkaRebalanceSpec, List<Condition> warnings) {
+
         // backward compatibility, no mode specified means "full"
         KafkaRebalanceMode mode = Optional.ofNullable(kafkaRebalanceSpec)
                 .map(kr -> kr.getMode())
                 .orElse(KafkaRebalanceMode.FULL);
-        List<Integer> brokers = Optional.ofNullable(kafkaRebalanceSpec)
-                .map(kr -> kr.getBrokers())
-                .orElse(null);
-        List<BrokerAndVolumeIds> brokerAndVolumeIds = Optional.ofNullable(kafkaRebalanceSpec)
-                .map(kr -> kr.getMoveReplicasOffVolumes())
+
+        List<RebalanceNode> nodes = Optional.ofNullable(kafkaRebalanceSpec)
+                .map(spec -> KafkaRebalanceSpecConversion.resolveNodes(reconciliation, spec, mode, warnings))
                 .orElse(null);
 
-        switch (mode) {
-            case ADD_BROKERS:
-                rebalanceOptionsBuilder = new AddBrokerOptions.AddBrokerOptionsBuilder();
-                if (brokers != null && !brokers.isEmpty()) {
-                    ((AddBrokerOptions.AddBrokerOptionsBuilder) rebalanceOptionsBuilder).withBrokers(brokers);
-                } else {
-                    throw new IllegalArgumentException("The brokers list is mandatory when using the " + mode.toValue() + " rebalancing mode");
-                }
-                break;
-            case REMOVE_BROKERS:
-                rebalanceOptionsBuilder = new RemoveBrokerOptions.RemoveBrokerOptionsBuilder();
-                if (brokers != null && !brokers.isEmpty()) {
-                    ((RemoveBrokerOptions.RemoveBrokerOptionsBuilder) rebalanceOptionsBuilder).withBrokers(brokers);
-                } else {
-                    throw new IllegalArgumentException("The brokers list is mandatory when using the " + mode.toValue() + " rebalancing mode");
-                }
-                break;
-            case REMOVE_DISKS:
-                rebalanceOptionsBuilder = new RemoveDisksOptions.RemoveDisksOptionsBuilder();
-                if (brokerAndVolumeIds != null && !brokerAndVolumeIds.isEmpty()) {
-                    ((RemoveDisksOptions.RemoveDisksOptionsBuilder) rebalanceOptionsBuilder).withBrokersandVolumeIds(brokerAndVolumeIds);
-                } else {
-                    throw new IllegalArgumentException("The brokers and volume IDs list is mandatory when using the " + mode.toValue() + " rebalancing mode");
-                }
-                break;
-            default:
-                rebalanceOptionsBuilder = new RebalanceOptions.RebalanceOptionsBuilder();
-                if (kafkaRebalanceSpec.isRebalanceDisk()) {
-                    if (kafkaRebalanceSpec.getGoals() != null && !kafkaRebalanceSpec.getGoals().isEmpty()) {
-                        throw new IllegalArgumentException("The goals list should be empty when using the `rebalanceDisk: true` configuration for intra-broker disk balancing");
-                    }
-                    ((RebalanceOptions.RebalanceOptionsBuilder) rebalanceOptionsBuilder).withRebalanceDisk();
-                }
-                if (kafkaRebalanceSpec.getConcurrentIntraBrokerPartitionMovements() > 0) {
-                    ((RebalanceOptions.RebalanceOptionsBuilder) rebalanceOptionsBuilder)
-                            .withConcurrentIntraPartitionMovements(kafkaRebalanceSpec.getConcurrentIntraBrokerPartitionMovements());
-                }
-                if (brokers != null && !brokers.isEmpty()) {
-                    LOGGER.warnOp("The {} mode is used. The specified list of brokers is ignored", mode.toValue());
-                }
-                break;
-        }
+        Map<String, String> config = Optional.ofNullable(kafkaRebalanceSpec)
+                .map(spec -> filterForbiddenParameters(reconciliation, KafkaRebalanceSpecConversion.resolveConfig(reconciliation, spec, warnings)))
+                .orElse(Map.of());
 
-        if (kafkaRebalanceSpec.getGoals() != null) {
-            rebalanceOptionsBuilder.withGoals(kafkaRebalanceSpec.getGoals());
-        }
-        if (kafkaRebalanceSpec.isSkipHardGoalCheck()) {
-            rebalanceOptionsBuilder.withSkipHardGoalCheck();
-        }
-        if (kafkaRebalanceSpec.getExcludedTopics() != null) {
-            rebalanceOptionsBuilder.withExcludedTopics(kafkaRebalanceSpec.getExcludedTopics());
-        }
-        if (kafkaRebalanceSpec.getConcurrentPartitionMovementsPerBroker() > 0) {
-            rebalanceOptionsBuilder.withConcurrentPartitionMovementsPerBroker(kafkaRebalanceSpec.getConcurrentPartitionMovementsPerBroker());
-        }
-        if (kafkaRebalanceSpec.getConcurrentLeaderMovements() > 0) {
-            rebalanceOptionsBuilder.withConcurrentLeaderMovements(kafkaRebalanceSpec.getConcurrentLeaderMovements());
-        }
-        if (kafkaRebalanceSpec.getReplicationThrottle() > 0) {
-            rebalanceOptionsBuilder.withReplicationThrottle(kafkaRebalanceSpec.getReplicationThrottle());
-        }
-        if (kafkaRebalanceSpec.getReplicaMovementStrategies() != null) {
-            rebalanceOptionsBuilder.withReplicaMovementStrategies(kafkaRebalanceSpec.getReplicaMovementStrategies());
-        }
+        validateNodesForMode(mode, nodes);
+        validateRebalanceDiskWithGoals(config);
 
-        return rebalanceOptionsBuilder;
+        return new RebalanceOptions.RebalanceOptionsBuilder()
+                .withNodes(nodes)
+                .withConfig(config);
     }
 
     private static Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> updateProgressFields(
@@ -418,9 +438,14 @@ public class KafkaRebalanceAssemblyOperator
         Promise<KafkaRebalanceStatus> reconcilePromise = Promise.promise();
 
         try {
-            AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder = convertRebalanceSpecToRebalanceOptions(kafkaRebalance.getSpec());
+            List<Condition> warnings = new ArrayList<>();
+            RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder = convertRebalanceSpecToRebalanceOptions(reconciliation, kafkaRebalance.getSpec(), warnings);
 
             computeNextStatus(reconciliation, host, apiClient, kafkaRebalance, currentState, rebalanceOptionsBuilder)
+                    .map(statusAndMap -> {
+                        warnings.forEach(w -> statusAndMap.getStatus().addCondition(w));
+                        return statusAndMap;
+                    })
                     .compose(statusAndMap -> updateProgressFields(reconciliation, host, cruiseControlPort, apiClient, kafkaRebalance, configMapOperator, statusAndMap))
                     .compose(desiredStatusAndMap -> {
                         KafkaRebalanceAnnotation rebalanceAnnotation = rebalanceAnnotation(kafkaRebalance);
@@ -495,7 +520,7 @@ public class KafkaRebalanceAssemblyOperator
     /* test */ protected Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> computeNextStatus(Reconciliation reconciliation,
                                                                          String host, CruiseControlApi apiClient,
                                                                          KafkaRebalance kafkaRebalance, KafkaRebalanceState currentState,
-                                                                         AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                         RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         return switch (currentState) {
             case New -> onNew(reconciliation, host, apiClient, kafkaRebalance, rebalanceOptionsBuilder);
             case PendingProposal -> onPendingProposal(reconciliation, host, apiClient, kafkaRebalance, rebalanceOptionsBuilder);
@@ -769,7 +794,7 @@ public class KafkaRebalanceAssemblyOperator
 
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> onNew(Reconciliation reconciliation,
                                                                         String host, CruiseControlApi apiClient, KafkaRebalance kafkaRebalance,
-                                                                        AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                        RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         return requestRebalance(reconciliation, host, apiClient, kafkaRebalance, true, rebalanceOptionsBuilder);
     }
 
@@ -788,7 +813,7 @@ public class KafkaRebalanceAssemblyOperator
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> onNotReady(Reconciliation reconciliation,
                                                                              String host, CruiseControlApi apiClient,
                                                                              KafkaRebalance kafkaRebalance,
-                                                                             AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                             RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         KafkaRebalanceAnnotation rebalanceAnnotation = rebalanceAnnotation(kafkaRebalance);
         if (shouldRenewRebalance(kafkaRebalance, rebalanceAnnotation)) {
             // CC is activated from the disabled state or the user has fixed the error on the resource and want to 'refresh'
@@ -817,7 +842,7 @@ public class KafkaRebalanceAssemblyOperator
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> onReconciliationPaused(Reconciliation reconciliation,
                                                                              String host, CruiseControlApi apiClient,
                                                                              KafkaRebalance kafkaRebalance,
-                                                                             AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                             RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
 
         return requestRebalance(reconciliation, host, apiClient, kafkaRebalance, true, rebalanceOptionsBuilder);
     }
@@ -842,7 +867,7 @@ public class KafkaRebalanceAssemblyOperator
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> onPendingProposal(Reconciliation reconciliation,
                                                                     String host, CruiseControlApi apiClient,
                                                                     KafkaRebalance kafkaRebalance,
-                                                                    AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                    RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         Promise<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> p = Promise.promise();
 
         if (rebalanceAnnotation(kafkaRebalance) == KafkaRebalanceAnnotation.refresh) {
@@ -886,7 +911,7 @@ public class KafkaRebalanceAssemblyOperator
                                               Set<Condition> conditions, KafkaRebalance kafkaRebalance,
                                               ConfigMapOperator configMapOperator, boolean dryRun,
                                               String host, CruiseControlApi apiClient,
-                                              AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                              RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         if (cruiseControlResponse.isMaxActiveUserTasksReached()) {
             LOGGER.warnCr(reconciliation, "The maximum number of active user tasks that Cruise Control can run concurrently has been reached, therefore will retry getting user tasks in the next reconciliation. " +
                     "If this occurs often, consider increasing the value for max.active.user.tasks in the Cruise Control configuration.");
@@ -991,7 +1016,7 @@ public class KafkaRebalanceAssemblyOperator
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> onProposalReady(Reconciliation reconciliation,
                                                                       String host, CruiseControlApi apiClient,
                                                                       KafkaRebalance kafkaRebalance,
-                                                                      AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                      RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         if (Annotations.booleanAnnotation(kafkaRebalance, ANNO_STRIMZI_IO_REBALANCE_AUTOAPPROVAL, false)) {
             LOGGER.infoCr(reconciliation, "Auto-approval set on the KafkaRebalance resource");
             return requestRebalance(reconciliation, host, apiClient, kafkaRebalance, false, rebalanceOptionsBuilder);
@@ -1042,7 +1067,7 @@ public class KafkaRebalanceAssemblyOperator
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> onRebalancing(Reconciliation reconciliation,
                                                                                 String host, CruiseControlApi apiClient,
                                                                                 KafkaRebalance kafkaRebalance,
-                                                                                AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                                RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         Promise<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> p = Promise.promise();
 
         String sessionId = kafkaRebalance.getStatus().getSessionId();
@@ -1100,7 +1125,7 @@ public class KafkaRebalanceAssemblyOperator
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> onStop(Reconciliation reconciliation,
                                                                  String host, CruiseControlApi apiClient,
                                                                  KafkaRebalance kafkaRebalance,
-                                                                 AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                 RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         KafkaRebalanceAnnotation rebalanceAnnotation = rebalanceAnnotation(kafkaRebalance);
         if (rebalanceAnnotation == KafkaRebalanceAnnotation.refresh) {
             return requestRebalance(reconciliation, host, apiClient, kafkaRebalance, true, rebalanceOptionsBuilder);
@@ -1127,7 +1152,7 @@ public class KafkaRebalanceAssemblyOperator
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> onReady(Reconciliation reconciliation,
                                                                     String host, CruiseControlApi apiClient,
                                                                     KafkaRebalance kafkaRebalance,
-                                                                    AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                    RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
         KafkaRebalanceAnnotation rebalanceAnnotation = rebalanceAnnotation(kafkaRebalance);
         if (rebalanceAnnotation == KafkaRebalanceAnnotation.refresh) {
             return requestRebalance(reconciliation, host, apiClient, kafkaRebalance, true, rebalanceOptionsBuilder);
@@ -1275,7 +1300,7 @@ public class KafkaRebalanceAssemblyOperator
 
     private Future<MapAndStatus<ConfigMap, KafkaRebalanceStatus>> requestRebalance(Reconciliation reconciliation, String host, CruiseControlApi apiClient, KafkaRebalance kafkaRebalance,
                                                                                    boolean dryrun,
-                                                                                   AbstractRebalanceOptions.AbstractRebalanceOptionsBuilder<?, ?> rebalanceOptionsBuilder) {
+                                                                                   RebalanceOptions.RebalanceOptionsBuilder rebalanceOptionsBuilder) {
 
         LOGGER.infoCr(reconciliation, "Requesting Cruise Control rebalance [dryrun={}]", dryrun);
 
@@ -1284,22 +1309,21 @@ public class KafkaRebalanceAssemblyOperator
                 .map(spec -> spec.getMode())
                 .orElse(KafkaRebalanceMode.FULL);
 
+        rebalanceOptionsBuilder.withConfigEntry(CruiseControlParameters.DRY_RUN.toString(), String.valueOf(dryrun));
         if (mode != KafkaRebalanceMode.REMOVE_DISKS) {
-            rebalanceOptionsBuilder.withVerboseResponse();
-        }
-        if (!dryrun) {
-            rebalanceOptionsBuilder.withFullRun();
+            rebalanceOptionsBuilder.withConfigEntry(CruiseControlParameters.VERBOSE.toString(), "true");
         }
 
+        RebalanceOptions options = rebalanceOptionsBuilder.build();
         Future<CruiseControlRebalanceResponse> future = switch (mode) {
             case ADD_BROKERS ->
-                    Future.fromCompletionStage(apiClient.addBroker(reconciliation, host, cruiseControlPort, ((AddBrokerOptions.AddBrokerOptionsBuilder) rebalanceOptionsBuilder).build(), null));
+                    Future.fromCompletionStage(apiClient.addBroker(reconciliation, host, cruiseControlPort, options, null));
             case REMOVE_BROKERS ->
-                    Future.fromCompletionStage(apiClient.removeBroker(reconciliation, host, cruiseControlPort, ((RemoveBrokerOptions.RemoveBrokerOptionsBuilder) rebalanceOptionsBuilder).build(), null));
+                    Future.fromCompletionStage(apiClient.removeBroker(reconciliation, host, cruiseControlPort, options, null));
             case REMOVE_DISKS ->
-                    Future.fromCompletionStage(apiClient.removeDisks(reconciliation, host, cruiseControlPort, ((RemoveDisksOptions.RemoveDisksOptionsBuilder) rebalanceOptionsBuilder).build(), null));
+                    Future.fromCompletionStage(apiClient.removeDisks(reconciliation, host, cruiseControlPort, options, null));
             case FULL ->
-                    Future.fromCompletionStage(apiClient.rebalance(reconciliation, host, cruiseControlPort, ((RebalanceOptions.RebalanceOptionsBuilder) rebalanceOptionsBuilder).build(), null));
+                    Future.fromCompletionStage(apiClient.rebalance(reconciliation, host, cruiseControlPort, options, null));
         };
         return future.map(response -> handleRebalanceResponse(reconciliation, kafkaRebalance, dryrun, response));
     }
