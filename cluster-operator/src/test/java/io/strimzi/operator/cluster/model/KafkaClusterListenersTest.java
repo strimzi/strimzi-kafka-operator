@@ -2088,6 +2088,91 @@ public class KafkaClusterListenersTest {
     }
 
     @Test
+    public void testExternalIngressNginxAnnotations() {
+        Map<String, String> nginxAnnotations = Map.of(
+                "ingress.kubernetes.io/ssl-passthrough", "true",
+                "nginx.ingress.kubernetes.io/ssl-passthrough", "true",
+                "nginx.ingress.kubernetes.io/backend-protocol", "HTTPS");
+
+        // NGINX Ingress classes and unset Ingress class (for backwards compatibility) get the NGINX annotations
+        for (String ingressClass : new String[]{null, "nginx", "nginx-internal"}) {
+            KafkaCluster kc = createKafkaClusterWithIngressClass(ingressClass);
+
+            Ingress bootstrapIngress = kc.generateExternalBootstrapIngresses().get(0);
+            assertThat(bootstrapIngress.getSpec().getIngressClassName(), is(ingressClass));
+            assertThat(bootstrapIngress.getMetadata().getAnnotations().entrySet().containsAll(nginxAnnotations.entrySet()), is(true));
+            assertThat(bootstrapIngress.getMetadata().getAnnotations().get("dns-annotation"), is("my-kafka-bootstrap.com"));
+
+            List<Ingress> ingresses = kc.generateExternalIngresses();
+            assertThat(ingresses.size(), is(5));
+
+            for (Ingress ingress : ingresses) {
+                assertThat(ingress.getSpec().getIngressClassName(), is(ingressClass));
+                assertThat(ingress.getMetadata().getAnnotations().entrySet().containsAll(nginxAnnotations.entrySet()), is(true));
+            }
+        }
+
+        // Non-NGINX Ingress classes do not get the NGINX annotations, but user annotations are still merged
+        for (String ingressClass : new String[]{"traefik", "haproxy", "nginx2"}) {
+            KafkaCluster kc = createKafkaClusterWithIngressClass(ingressClass);
+
+            Ingress bootstrapIngress = kc.generateExternalBootstrapIngresses().get(0);
+            assertThat(bootstrapIngress.getSpec().getIngressClassName(), is(ingressClass));
+            assertThat(bootstrapIngress.getMetadata().getAnnotations().get("dns-annotation"), is("my-kafka-bootstrap.com"));
+
+            for (String annotation : nginxAnnotations.keySet()) {
+                assertThat(bootstrapIngress.getMetadata().getAnnotations().containsKey(annotation), is(false));
+            }
+
+            List<Ingress> ingresses = kc.generateExternalIngresses();
+            assertThat(ingresses.size(), is(5));
+
+            for (Ingress ingress : ingresses) {
+                assertThat(ingress.getSpec().getIngressClassName(), is(ingressClass));
+
+                for (String annotation : nginxAnnotations.keySet()) {
+                    assertThat(ingress.getMetadata().getAnnotations().containsKey(annotation), is(false));
+                }
+            }
+        }
+    }
+
+    private KafkaCluster createKafkaClusterWithIngressClass(String ingressClass) {
+        List<GenericKafkaListenerConfigurationBroker> brokers = new ArrayList<>();
+
+        for (int brokerId = 3; brokerId <= 7; brokerId++) {
+            brokers.add(new GenericKafkaListenerConfigurationBrokerBuilder()
+                    .withHost("my-kafka-broker-" + brokerId + ".com")
+                    .withBroker(brokerId)
+                    .build());
+        }
+
+        Kafka kafkaAssembly = new KafkaBuilder(KAFKA)
+                .editSpec()
+                    .editKafka()
+                        .withListeners(new GenericKafkaListenerBuilder()
+                                .withName("external")
+                                .withPort(9094)
+                                .withType(KafkaListenerType.INGRESS)
+                                .withTls(true)
+                                .withNewConfiguration()
+                                    .withControllerClass(ingressClass)
+                                    .withNewBootstrap()
+                                        .withHost("my-kafka-bootstrap.com")
+                                        .withAnnotations(Map.of("dns-annotation", "my-kafka-bootstrap.com"))
+                                    .endBootstrap()
+                                    .withBrokers(brokers)
+                                .endConfiguration()
+                                .build())
+                    .endKafka()
+                .endSpec()
+                .build();
+
+        List<KafkaPool> pools = NodePoolUtils.createKafkaPools(Reconciliation.DUMMY_RECONCILIATION, kafkaAssembly, List.of(POOL_CONTROLLERS, POOL_MIXED, POOL_BROKERS), Map.of(), KafkaVersionTestUtils.DEFAULT_KRAFT_VERSION_CHANGE, SHARED_ENV_PROVIDER);
+        return KafkaCluster.fromCrd(Reconciliation.DUMMY_RECONCILIATION, kafkaAssembly, pools, VERSIONS, KafkaVersionTestUtils.DEFAULT_KRAFT_VERSION_CHANGE, null, SHARED_ENV_PROVIDER, KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
+    }
+
+    @Test
     public void testExternalIngressMissingConfiguration() {
         GenericKafkaListenerConfigurationBroker broker0 = new GenericKafkaListenerConfigurationBrokerBuilder()
                 .withBroker(0)
