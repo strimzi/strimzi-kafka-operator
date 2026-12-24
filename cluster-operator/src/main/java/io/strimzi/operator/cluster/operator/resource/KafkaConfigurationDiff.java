@@ -220,7 +220,11 @@ public class KafkaConfigurationDiff extends AbstractJsonDiff {
         for (AlterConfigOp entry : nodeConfigDiff) {
             if (isScope(entry.configEntry(), Scope.READ_ONLY)) {
                 result = false;
-                LOGGER.infoCr(reconciliation, "Configuration can't be updated dynamically because its scope is ready only: {}", entry);
+                LOGGER.infoCr(reconciliation, "Configuration can't be updated dynamically because its scope is read only: {}", entry);
+                break;
+            } else if (entry.opType() == AlterConfigOp.OpType.DELETE && entry.configEntry().source() == ConfigEntry.ConfigSource.STATIC_BROKER_CONFIG) {
+                result = false;
+                LOGGER.infoCr(reconciliation, "Configuration can't be removed dynamically because it was applied as a static broker configuration. Removing it requires a restart: {}", entry);
                 break;
             }
         }
