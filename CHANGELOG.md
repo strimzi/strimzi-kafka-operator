@@ -29,6 +29,7 @@
 * Update HTTP bridge to 1.3.0 (addresses [GHSA-g27x-chq5-27gf](https://github.com/strimzi/strimzi-kafka-bridge/security/advisories/GHSA-g27x-chq5-27gf) and [GHSA-p9pv-x3wv-xj3r](https://github.com/strimzi/strimzi-kafka-bridge/security/advisories/GHSA-p9pv-x3wv-xj3r) )
 * Fix sensitive information exposed in Cruise Control integration / `HashLoginServiceApiCredentials` class ([GHSA-mh47-7843-39r6](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-mh47-7843-39r6))
 * Fix cross-namespace Connect REST API access ([GHSA-97gx-2h3j-xxp4](https://github.com/strimzi/strimzi-kafka-operator/security/advisories/GHSA-97gx-2h3j-xxp4))
+* Prevent removal of JBOD volumes which still contain partition replicas. The check can be disabled with the `strimzi.io/skip-broker-scaledown-check` annotation on the `Kafka` resource.
 
 ### Major changes, deprecations, and removals
 
