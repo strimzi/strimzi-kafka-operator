@@ -126,6 +126,40 @@ public class OrderedPropertiesTest {
     }
 
     @Test
+    public void propertiesContainsLineBreaksAndCommentsInKeys() throws IOException {
+        OrderedProperties pairs = new OrderedProperties()
+            .addPair("client.id\rsecurity.protocol", "SSL")
+            .addPair("client.id\nsecurity.protocol", "SSL")
+            .addPair("client.id\r\nsecurity.protocol", "SSL")
+            .addPair("#comment", "value")
+            .addPair("!comment", "value")
+            .addPair("not#comment", "value");
+        propertiesCompatibility(pairs);
+        assertThat(loadProperties(pairs.asPairs()).size(), is(6));
+    }
+
+    @Test
+    public void roundTripThroughReader() throws IOException {
+        OrderedProperties expected = new OrderedProperties()
+            .addPair(" leading", " leading")
+            .addPair("trailing ", "trailing ")
+            .addPair("with\\escape", "with\\escape\r\n\f\t")
+            .addPair("two\nparts", " leading and trailing ")
+            .addPair("client.id\rsecurity.protocol", "SSL")
+            .addPair("client.id\r\nsecurity.protocol", "SSL")
+            .addPair("#comment", "value")
+            .addPair("!comment", "value")
+            .addPair("not#comment", "value")
+            .addPair("client.id", "my-client\nsecurity.protocol=PLAINTEXT\r")
+            .addPair("\\", "\\");
+
+        // Our own reader has to parse the output of our writer back to the same pairs ...
+        assertThat(new OrderedProperties().addStringPairs(expected.asPairs()), is(expected));
+        // ... and it has to agree with java.util.Properties on the same output
+        propertiesCompatibility(expected.asPairs());
+    }
+
+    @Test
     public void roundTrip() {
         OrderedProperties expected = new OrderedProperties()
             .addPair(" leading", " leading")

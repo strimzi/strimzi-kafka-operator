@@ -838,6 +838,28 @@ public class ExtraMetricsTest {
         assertThat(parsed.getProperty("client.id"), is("x\nbootstrap.servers=evil:9093\nconfig.providers=evil"));
     }
 
+    @Test
+    public void testUserAdminConfigKeysCannotInjectForbiddenOptions() throws Exception {
+        Kafka resource = withAdminConfig(Map.of(
+                "client.id\rsecurity.protocol", "PLAINTEXT",
+                "client.id\r\nbootstrap.servers", "evil:9093",
+                "#client.id", "x"));
+        KafkaClusterSecurityContext securityContext = new KafkaClusterSecurityContext(
+                new TlsEncryptionConfiguration(), new MtlsAuthenticationConfiguration());
+        ExtraMetrics extraMetrics = ExtraMetrics.fromCrd(new Reconciliation("test", resource.getKind(), NAMESPACE, CLUSTER_NAME),
+                resource, VERSIONS, SHARED_ENV_PROVIDER, securityContext);
+
+        // Extra Metrics parses the configuration with java.util.Properties, so check what it would actually see
+        Properties parsed = new Properties();
+        parsed.load(new StringReader(extraMetrics.kafkaAdminClientConfiguration()));
+
+        assertThat(parsed.getProperty("bootstrap.servers"), is(KafkaResources.bootstrapServiceName(CLUSTER_NAME) + ":" + KafkaCluster.REPLICATION_PORT));
+        assertThat(parsed.getProperty("security.protocol"), is("SSL"));
+        assertThat(parsed.getProperty("client.id\rsecurity.protocol"), is("PLAINTEXT"));
+        assertThat(parsed.getProperty("client.id\r\nbootstrap.servers"), is("evil:9093"));
+        assertThat(parsed.getProperty("#client.id"), is("x"));
+    }
+
     // Utility methods
 
     private static Kafka withAdminConfig(Map<String, Object> config) {

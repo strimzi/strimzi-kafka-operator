@@ -2,7 +2,7 @@
 
 ## 1.5.0
 
-* _Nothing here yet, but we will surely develop something new pretty soon_ 😉
+* Better sanitize the configuration options passed by users before they make it into the properties files (for example, new line characters in configuration keys and values)
 
 ### Major changes, deprecations, and removals
 
