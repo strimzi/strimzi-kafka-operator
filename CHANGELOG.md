@@ -2,7 +2,7 @@
 
 ## 1.5.0
 
-* Better sanitize the configuration options passed by users before they make it into the properties files (for example, new line characters in configuration keys and values)
+* Better sanitize the configuration options passed by users before they make it into the properties files (for example, new line characters in configuration keys and values) or Dockerfiles (in Kafka Connect Build configuration)
 
 ### Major changes, deprecations, and removals
 
