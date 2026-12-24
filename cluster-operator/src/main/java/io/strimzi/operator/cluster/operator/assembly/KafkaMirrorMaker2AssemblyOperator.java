@@ -22,6 +22,11 @@ import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2Spec;
 import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2Status;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
+import io.strimzi.operator.cluster.gatekeeper.ClusterOperatorGatekeeperPluginInvoker;
+import io.strimzi.operator.cluster.gatekeeper.GatekeeperReconciliationUtils;
+import io.strimzi.operator.cluster.gatekeeper.impl.GatekeeperKafkaMirrorMaker2DeletionContextImpl;
+import io.strimzi.operator.cluster.gatekeeper.impl.GatekeeperKafkaMirrorMaker2EntryContextImpl;
+import io.strimzi.operator.cluster.gatekeeper.impl.GatekeeperKafkaMirrorMaker2ExitContextImpl;
 import io.strimzi.operator.cluster.model.KafkaConnectCluster;
 import io.strimzi.operator.cluster.model.KafkaConnectorOffsetsAnnotation;
 import io.strimzi.operator.cluster.model.KafkaMirrorMaker2Cluster;
@@ -101,6 +106,27 @@ public class KafkaMirrorMaker2AssemblyOperator extends AbstractConnectOperator<K
 
     @Override
     protected Future<KafkaMirrorMaker2Status> createOrUpdate(Reconciliation reconciliation, KafkaMirrorMaker2 kafkaMirrorMaker2) {
+        return GatekeeperReconciliationUtils.createOrUpdateWrapper(
+                reconciliation,
+                kafkaMirrorMaker2,
+                KafkaMirrorMaker2Status::new,
+                resource -> ClusterOperatorGatekeeperPluginInvoker.kafkaMirrorMaker2Entry(new GatekeeperKafkaMirrorMaker2EntryContextImpl(), resource),
+                resource -> createOrUpdateMirrorMaker2(reconciliation, resource),
+                (resource, status) -> ClusterOperatorGatekeeperPluginInvoker.kafkaMirrorMaker2Exit(new GatekeeperKafkaMirrorMaker2ExitContextImpl(), resource, status)
+        );
+    }
+
+    /**
+     * Creates or updates the KafkaMirrorMaker2 operand. It is called with the custom resource that already passed through the
+     * entry phase of the Gatekeeper plugins. The resource might have been modified by the plugins, so it should never be
+     * written back to the Kubernetes API.
+     *
+     * @param reconciliation    Reconciliation marker
+     * @param kafkaMirrorMaker2 The KafkaMirrorMaker2 resource returned by the Gatekeeper plugins
+     *
+     * @return  Future which completes with the new status of the KafkaMirrorMaker2 resource
+     */
+    private Future<KafkaMirrorMaker2Status> createOrUpdateMirrorMaker2(Reconciliation reconciliation, KafkaMirrorMaker2 kafkaMirrorMaker2) {
         KafkaMirrorMaker2Cluster mirrorMaker2Cluster;
         KafkaMirrorMaker2Status kafkaMirrorMaker2Status = new KafkaMirrorMaker2Status();
         try {
@@ -175,14 +201,18 @@ public class KafkaMirrorMaker2AssemblyOperator extends AbstractConnectOperator<K
     }
 
     /**
-     * Deletes the ClusterRoleBinding which as a cluster-scoped resource cannot be deleted by the ownerReference
+     * Deletes the ClusterRoleBinding which as a cluster-scoped resource cannot be deleted by the ownerReference and
+     * invokes the Gatekeeper deletion hooks. The custom resource is already gone at this point and the deletion will not be
+     * retried. So the ClusterRoleBinding is always deleted, and a failing hook only fails the reconciliation.
      *
      * @param reconciliation    The Reconciliation identification
      * @return                  Future indicating the result of the deletion
      */
     @Override
     protected Future<Boolean> delete(Reconciliation reconciliation) {
-        return VertxUtil.toFuture(ReconcilerUtils.withIgnoreRbacError(reconciliation, clusterRoleBindingOperations.reconcile(reconciliation, KafkaMirrorMaker2Resources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()), null), null))
+        return Future.join(
+                        VertxUtil.toFuture(ReconcilerUtils.withIgnoreRbacError(reconciliation, clusterRoleBindingOperations.reconcile(reconciliation, KafkaMirrorMaker2Resources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()), null), null)),
+                        VertxUtil.toFuture(ClusterOperatorGatekeeperPluginInvoker.kafkaMirrorMaker2Deletion(new GatekeeperKafkaMirrorMaker2DeletionContextImpl(), reconciliation.namespace(), reconciliation.name())))
                 .map(Boolean.FALSE); // Return FALSE since other resources are still deleted by garbage collection
     }
 
@@ -514,18 +544,13 @@ public class KafkaMirrorMaker2AssemblyOperator extends AbstractConnectOperator<K
      * @return  Future that indicates the operation completion
      */
     private Future<Void> removeAnnotation(Reconciliation reconciliation, KafkaMirrorMaker2 resource, String annotationKey) {
-        LOGGER.debugCr(reconciliation, "Removing annotation {}", annotationKey);
-        KafkaMirrorMaker2 patchedKafkaMirrorMaker2 = new KafkaMirrorMaker2Builder(resource)
-                .editMetadata()
-                .removeFromAnnotations(annotationKey)
-                .endMetadata()
-                .build();
-        return VertxUtil.toFuture(resourceOperator.patchAsync(reconciliation, patchedKafkaMirrorMaker2))
-                .mapEmpty();
+        return removeAnnotations(reconciliation, resource, List.of(annotationKey));
     }
 
     /**
-     * Patches the KafkaMirrorMaker2 CR to remove the supplied annotations.
+     * Patches the KafkaMirrorMaker2 CR to remove the supplied annotations. The resource used in the reconciliation might
+     * have been modified by the Gatekeeper plugins and these modifications should never be stored in the Kubernetes API.
+     * So the annotations are removed from the latest version of the resource fetched from the Kubernetes API.
      *
      * @param reconciliation    Reconciliation marker
      * @param resource          KafkaMirrorMaker2 resource from which the annotations should be removed
@@ -536,13 +561,22 @@ public class KafkaMirrorMaker2AssemblyOperator extends AbstractConnectOperator<K
     private Future<Void> removeAnnotations(Reconciliation reconciliation, KafkaMirrorMaker2 resource, List<String> annotationKeys) {
         LOGGER.debugCr(reconciliation, "Removing annotations {}", annotationKeys);
         Map<String, String> annotationsToRemove = annotationKeys.stream().collect(Collectors.toMap(key -> key, key -> ""));
-        KafkaMirrorMaker2 patchedKafkaMirrorMaker2 = new KafkaMirrorMaker2Builder(resource)
-                .editMetadata()
-                    .removeFromAnnotations(annotationsToRemove)
-                .endMetadata()
-                .build();
-        return VertxUtil.toFuture(resourceOperator.patchAsync(reconciliation, patchedKafkaMirrorMaker2))
-                .mapEmpty();
+
+        return VertxUtil.toFuture(resourceOperator.getAsync(resource.getMetadata().getNamespace(), resource.getMetadata().getName()))
+                .compose(currentResource -> {
+                    if (currentResource == null) {
+                        LOGGER.warnCr(reconciliation, "Current KafkaMirrorMaker2 resource not found, skipping removal of annotations {}", annotationKeys);
+                        return Future.succeededFuture();
+                    }
+
+                    KafkaMirrorMaker2 patchedKafkaMirrorMaker2 = new KafkaMirrorMaker2Builder(currentResource)
+                            .editMetadata()
+                                .removeFromAnnotations(annotationsToRemove)
+                            .endMetadata()
+                            .build();
+                    return VertxUtil.toFuture(resourceOperator.patchAsync(reconciliation, patchedKafkaMirrorMaker2))
+                            .mapEmpty();
+                });
     }
 
     /**

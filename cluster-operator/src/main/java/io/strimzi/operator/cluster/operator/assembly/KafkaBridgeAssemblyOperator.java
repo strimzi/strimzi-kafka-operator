@@ -18,6 +18,11 @@ import io.strimzi.api.kafka.model.common.authentication.KafkaClientAuthenticatio
 import io.strimzi.certs.CertIssuer;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
+import io.strimzi.operator.cluster.gatekeeper.ClusterOperatorGatekeeperPluginInvoker;
+import io.strimzi.operator.cluster.gatekeeper.GatekeeperReconciliationUtils;
+import io.strimzi.operator.cluster.gatekeeper.impl.GatekeeperKafkaBridgeDeletionContextImpl;
+import io.strimzi.operator.cluster.gatekeeper.impl.GatekeeperKafkaBridgeEntryContextImpl;
+import io.strimzi.operator.cluster.gatekeeper.impl.GatekeeperKafkaBridgeExitContextImpl;
 import io.strimzi.operator.cluster.model.KafkaBridgeCluster;
 import io.strimzi.operator.cluster.model.SharedEnvironmentProvider;
 import io.strimzi.operator.cluster.operator.VertxUtil;
@@ -80,6 +85,27 @@ public class KafkaBridgeAssemblyOperator extends AbstractAssemblyOperator<Kubern
 
     @Override
     protected Future<KafkaBridgeStatus> createOrUpdate(Reconciliation reconciliation, KafkaBridge assemblyResource) {
+        return GatekeeperReconciliationUtils.createOrUpdateWrapper(
+                reconciliation,
+                assemblyResource,
+                KafkaBridgeStatus::new,
+                resource -> ClusterOperatorGatekeeperPluginInvoker.kafkaBridgeEntry(new GatekeeperKafkaBridgeEntryContextImpl(), resource),
+                resource -> createOrUpdateBridge(reconciliation, resource),
+                (resource, status) -> ClusterOperatorGatekeeperPluginInvoker.kafkaBridgeExit(new GatekeeperKafkaBridgeExitContextImpl(), resource, status)
+        );
+    }
+
+    /**
+     * Creates or updates the KafkaBridge operand. It is called with the custom resource that already passed through the
+     * entry phase of the Gatekeeper plugins. The resource might have been modified by the plugins, so it should never be
+     * written back to the Kubernetes API.
+     *
+     * @param reconciliation    Reconciliation marker
+     * @param assemblyResource  The KafkaBridge resource returned by the Gatekeeper plugins
+     *
+     * @return  Future which completes with the new status of the KafkaBridge resource
+     */
+    private Future<KafkaBridgeStatus> createOrUpdateBridge(Reconciliation reconciliation, KafkaBridge assemblyResource) {
         KafkaBridgeStatus kafkaBridgeStatus = new KafkaBridgeStatus();
 
         String namespace = reconciliation.namespace();
@@ -178,7 +204,9 @@ public class KafkaBridgeAssemblyOperator extends AbstractAssemblyOperator<Kubern
 
 
     /**
-     * Deletes the ClusterRoleBinding which as a cluster-scoped resource cannot be deleted by the ownerReference
+     * Deletes the ClusterRoleBinding which as a cluster-scoped resource cannot be deleted by the ownerReference and
+     * invokes the Gatekeeper deletion hooks. The custom resource is already gone at this point and the deletion will not be
+     * retried. So the ClusterRoleBinding is always deleted, and a failing hook only fails the reconciliation.
      *
      * @param reconciliation The Reconciliation identification
      * @return Future indicating the result of the deletion
@@ -186,7 +214,9 @@ public class KafkaBridgeAssemblyOperator extends AbstractAssemblyOperator<Kubern
     @Override
     protected Future<Boolean> delete(Reconciliation reconciliation) {
         return super.delete(reconciliation)
-                    .compose(i -> VertxUtil.toFuture(ReconcilerUtils.withIgnoreRbacError(reconciliation, clusterRoleBindingOperations.reconcile(reconciliation, KafkaBridgeResources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()), null), null)))
+                    .compose(i -> Future.join(
+                            VertxUtil.toFuture(ReconcilerUtils.withIgnoreRbacError(reconciliation, clusterRoleBindingOperations.reconcile(reconciliation, KafkaBridgeResources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()), null), null)),
+                            VertxUtil.toFuture(ClusterOperatorGatekeeperPluginInvoker.kafkaBridgeDeletion(new GatekeeperKafkaBridgeDeletionContextImpl(), reconciliation.namespace(), reconciliation.name()))))
                     .map(Boolean.FALSE); // Return FALSE since other resources are still deleted by garbage collection
     }
 
