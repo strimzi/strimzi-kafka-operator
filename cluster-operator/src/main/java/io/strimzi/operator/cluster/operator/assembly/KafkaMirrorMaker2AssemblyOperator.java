@@ -516,7 +516,7 @@ public class KafkaMirrorMaker2AssemblyOperator extends AbstractConnectOperator<K
     @SuppressWarnings({ "rawtypes" })
     @Override
     protected Future<Void> removeRestartAnnotation(Reconciliation reconciliation, CustomResource resource) {
-        return removeAnnotation(reconciliation, (KafkaMirrorMaker2) resource, ANNO_STRIMZI_IO_RESTART_CONNECTOR);
+        return removeAnnotation(reconciliation, ANNO_STRIMZI_IO_RESTART_CONNECTOR);
     }
 
 
@@ -531,20 +531,19 @@ public class KafkaMirrorMaker2AssemblyOperator extends AbstractConnectOperator<K
     @SuppressWarnings({ "rawtypes" })
     @Override
     protected Future<Void> removeRestartTaskAnnotation(Reconciliation reconciliation, CustomResource resource) {
-        return removeAnnotation(reconciliation, (KafkaMirrorMaker2) resource, ANNO_STRIMZI_IO_RESTART_CONNECTOR_TASK);
+        return removeAnnotation(reconciliation, ANNO_STRIMZI_IO_RESTART_CONNECTOR_TASK);
     }
 
     /**
      * Patches the KafkaMirrorMaker2 CR to remove the supplied annotation.
      *
      * @param reconciliation    Reconciliation marker
-     * @param resource          KafkaMirrorMaker2 resource from which the annotation should be removed
      * @param annotationKey     Annotation that should be removed
      *
      * @return  Future that indicates the operation completion
      */
-    private Future<Void> removeAnnotation(Reconciliation reconciliation, KafkaMirrorMaker2 resource, String annotationKey) {
-        return removeAnnotations(reconciliation, resource, List.of(annotationKey));
+    private Future<Void> removeAnnotation(Reconciliation reconciliation, String annotationKey) {
+        return removeAnnotations(reconciliation, List.of(annotationKey));
     }
 
     /**
@@ -553,16 +552,18 @@ public class KafkaMirrorMaker2AssemblyOperator extends AbstractConnectOperator<K
      * So the annotations are removed from the latest version of the resource fetched from the Kubernetes API.
      *
      * @param reconciliation    Reconciliation marker
-     * @param resource          KafkaMirrorMaker2 resource from which the annotations should be removed
-     * @param annotationKeys     List of Annotations that should be removed
+     * @param annotationKeys    List of Annotations that should be removed
      *
      * @return  Future that indicates the operation completion
      */
-    private Future<Void> removeAnnotations(Reconciliation reconciliation, KafkaMirrorMaker2 resource, List<String> annotationKeys) {
+    private Future<Void> removeAnnotations(Reconciliation reconciliation, List<String> annotationKeys) {
         LOGGER.debugCr(reconciliation, "Removing annotations {}", annotationKeys);
         Map<String, String> annotationsToRemove = annotationKeys.stream().collect(Collectors.toMap(key -> key, key -> ""));
 
-        return VertxUtil.toFuture(resourceOperator.getAsync(resource.getMetadata().getNamespace(), resource.getMetadata().getName()))
+        // The resource used in the reconciliation might have been modified by the Gatekeeper plugins and these
+        // modifications should never be stored in the Kubernetes API. So the annotations are removed from the latest
+        // version of the resource fetched from the Kubernetes API.
+        return VertxUtil.toFuture(resourceOperator.getAsync(reconciliation.namespace(), reconciliation.name()))
                 .compose(currentResource -> {
                     if (currentResource == null) {
                         LOGGER.warnCr(reconciliation, "Current KafkaMirrorMaker2 resource not found, skipping removal of annotations {}", annotationKeys);
@@ -652,7 +653,7 @@ public class KafkaMirrorMaker2AssemblyOperator extends AbstractConnectOperator<K
     @SuppressWarnings({ "rawtypes" })
     @Override
     protected Future<Void> removeConnectorOffsetsAnnotations(Reconciliation reconciliation, CustomResource resource) {
-        return removeAnnotations(reconciliation, (KafkaMirrorMaker2) resource, List.of(ANNO_STRIMZI_IO_CONNECTOR_OFFSETS, ANNO_STRIMZI_IO_MIRRORMAKER_CONNECTOR));
+        return removeAnnotations(reconciliation, List.of(ANNO_STRIMZI_IO_CONNECTOR_OFFSETS, ANNO_STRIMZI_IO_MIRRORMAKER_CONNECTOR));
     }
 
     /**
