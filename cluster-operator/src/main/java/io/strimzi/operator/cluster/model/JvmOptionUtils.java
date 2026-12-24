@@ -8,12 +8,14 @@ import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.strimzi.api.kafka.model.common.JvmOptions;
 import io.strimzi.api.kafka.model.common.SystemProperty;
+import io.strimzi.operator.common.model.InvalidResourceException;
 
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static java.util.stream.Collectors.joining;
 
@@ -37,6 +39,12 @@ public final class JvmOptionUtils  {
     private static final String INITIAL_RAM_PERCENTAGE = "InitialRAMPercentage";
     private static final List<String> XX_HEAP_OPTIONS = List.of(MAX_RAM_PERCENTAGE, INITIAL_RAM_PERCENTAGE);
     private static final String MEMORY = "memory";
+
+    // The JVM options are passed to the JVM through environment variables which are expanded by the container scripts
+    // without quoting. So they cannot contain any whitespace, as it would split them into multiple JVM arguments.
+    private static final Pattern WHITESPACE = Pattern.compile("\\s");
+    // Names of the -XX options (HotSpot flags)
+    private static final Pattern XX_OPTION_NAME = Pattern.compile("^[A-Za-z0-9_]+$");
 
     private JvmOptionUtils() {
         // static access only
@@ -72,6 +80,7 @@ public final class JvmOptionUtils  {
      */
     private static void appendHeapOpts(StringBuilder optsBuilder, JvmOptions jvmOptions) {
         if (jvmOptions != null) {
+            // Xms and Xmx do not need to be validated here => they are validated already by the CRD schema (see the patterns in JvmOptions)
             if (jvmOptions.getXms() != null)    {
                 optsBuilder.append(X_MS).append(jvmOptions.getXms());
             }
@@ -82,10 +91,12 @@ public final class JvmOptionUtils  {
 
             if (jvmOptions.getXx() != null) {
                 if (jvmOptions.getXx().get(INITIAL_RAM_PERCENTAGE) != null)   {
+                    validateXxOption(INITIAL_RAM_PERCENTAGE, jvmOptions.getXx().get(INITIAL_RAM_PERCENTAGE));
                     optsBuilder.append(' ').append("-XX:").append(INITIAL_RAM_PERCENTAGE).append("=").append(jvmOptions.getXx().get(INITIAL_RAM_PERCENTAGE));
                 }
 
                 if (jvmOptions.getXx().get(MAX_RAM_PERCENTAGE) != null)   {
+                    validateXxOption(MAX_RAM_PERCENTAGE, jvmOptions.getXx().get(MAX_RAM_PERCENTAGE));
                     optsBuilder.append(' ').append("-XX:").append(MAX_RAM_PERCENTAGE).append("=").append(jvmOptions.getXx().get(MAX_RAM_PERCENTAGE));
                 }
             }
@@ -113,7 +124,7 @@ public final class JvmOptionUtils  {
             return null;
         }
         return javaSystemProperties.stream()
-            .map(property -> "-D" + property.getName() + "=" + property.getValue())
+            .map(JvmOptionUtils::toSystemPropertyFlag)
             .collect(joining(" "));
     }
 
@@ -185,12 +196,45 @@ public final class JvmOptionUtils  {
     }
 
     /**
+     * Validates the -XX JVM option to make sure it can be safely passed to the JVM.
+     *
+     * @param name      Name of the -XX option
+     * @param value     Value of the -XX option
+     */
+    private static void validateXxOption(String name, String value) {
+        if (name == null || !XX_OPTION_NAME.matcher(name).matches()) {
+            throw new InvalidResourceException("The -XX JVM option name " + name + " is not valid. It can contain only letters, digits, and '_'.");
+        } else if (value != null && WHITESPACE.matcher(value).find()) {
+            throw new InvalidResourceException("The value of the -XX JVM option " + name + " is not valid. It cannot contain whitespace.");
+        }
+    }
+
+    /**
+     * Converts Java system property into a JVM flag.
+     *
+     * @param property  Java system property to convert
+     *
+     * @return  JVM flag e.g. -Dmy.property=value
+     */
+    private static String toSystemPropertyFlag(SystemProperty property) {
+        if (property.getName() == null || property.getName().isEmpty() || property.getName().contains("=") || WHITESPACE.matcher(property.getName()).find()) {
+            throw new InvalidResourceException("The Java system property name " + property.getName() + " is not valid. It cannot be empty and cannot contain '=' or whitespace.");
+        } else if (property.getValue() != null && WHITESPACE.matcher(property.getValue()).find()) {
+            throw new InvalidResourceException("The value of the Java system property " + property.getName() + " is not valid. It cannot contain whitespace.");
+        }
+
+        return "-D" + property.getName() + "=" + property.getValue();
+    }
+
+    /**
      * Converts JVM option into a JVM flag.
      *
      * @param jvmOption JVM option to convert with flag name placed in the key
      * @return JVM flag e.g. -XX+PrintNMTStatistics
      */
     private static String toJvmPerformanceFlag(Map.Entry<String, String> jvmOption) {
+        validateXxOption(jvmOption.getKey(), jvmOption.getValue());
+
         return switch (jvmOption.getValue().toLowerCase(Locale.ENGLISH)) {
             case "true" -> "-XX:+" + jvmOption.getKey();
             case "false" -> "-XX:-" + jvmOption.getKey();
