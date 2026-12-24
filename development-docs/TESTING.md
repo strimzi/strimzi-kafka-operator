@@ -16,6 +16,7 @@ For more information about the build process, see [Dev guide document](DEV_GUIDE
 - [Helper Script](#helper-script)
 - [Running single test class](#running-single-test-class)
 - [Skip Teardown](#skip-teardown)
+- [Code coverage of the operators](#code-coverage-of-the-operators)
 - [Accessing GitHub Actions logs](#accessing-github-actions-logs)
 - [Running tests with custom images](#running-tests-with-custom-images)
 - [Performance testing](#performance-testing)
@@ -428,6 +429,44 @@ When debugging some types of test cases, the `SKIP_TEARDOWN` env variable can be
 Once this variable is set, the teardown phase will be skipped after the test finishes. In addition, if you keep it fixed,
 the subsequent setup phase will be much faster because all components are already deployed.
 Unfortunately, this approach is not applicable for tests where component configuration changes.
+
+## Code coverage of the operators
+
+You can measure which code of the Cluster Operator and of the Topic and User Operators (running in the Entity Operator Pod) the system tests exercise.
+Add the `coverage` Maven profile to the test profile:
+
+```
+mvn verify -pl systemtest -P acceptance,coverage
+```
+
+Without the `coverage` profile, nothing changes in the deployed resources.
+With it, the tests:
+
+* create a ConfigMap with the JaCoCo agent in the Cluster Operator Namespace and in each Namespace with a Kafka cluster.
+* add the agent to the operator JVM only, through the `JAVA_OPTS` environment variable (`output=tcpserver`, bound to the Pod's loopback interface).
+  The Cluster Operator gets it when it is installed from the YAML files, the Topic and User Operators through `spec.entityOperator.template` of the `Kafka` resources.
+* dump the coverage data through a port-forward before the operator Pods are deleted or restarted (at the end of each test and test class, before a `Kafka` is deleted or its Entity Operator configuration changes, and in the few tests that restart the Cluster Operator).
+  Dumping is best-effort: failures are logged and never fail the tests.
+* copy the operator jars from the first instrumented Pod, so the report is built from the exact class files the Pods ran.
+
+The data is stored in `systemtest/target/coverage` (change it with `-Dcoverage.dir=<dir>`):
+
+* `exec/` - one file per dump, named `<TestClass>[.<testMethod>]-<pod>-<container>-<timestamp>-<sequence>.exec`
+* `exec-other-images/` - dumps of Pods running a different operator version (for example the older images in upgrade tests), not used in the report
+* `classes/` - the operator jars copied from the Pod and the image they come from
+* `report/` - the HTML, XML and CSV report with one group per module, generated in the `post-integration-test` phase (also when tests fail)
+
+To generate the report again, for example from the data of several runs, run:
+
+```
+mvn -f systemtest/pom.xml antrun:run@coverage-report -Pcoverage -Dcoverage.dir=<dir>
+```
+
+Known limitations:
+
+* Coverage since the last dump is lost when an operator Pod is restarted by something the tests do not hook into (for example when the Cluster Operator rolls the Entity Operator after a CA renewal).
+* The Cluster Operator installed by Helm or OLM is not instrumented.
+* Resources created outside of the `KubeResourceManager` (for example applied from the example YAML files) are not instrumented.
 
 ## Skip surefire tests
 

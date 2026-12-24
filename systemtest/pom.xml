@@ -271,6 +271,15 @@
             <groupId>io.strimzi.test-clients</groupId>
             <artifactId>builders</artifactId>
         </dependency>
+        <!-- Opt-in coverage of the operator Pods (see the coverage profile) -->
+        <dependency>
+            <groupId>org.jacoco</groupId>
+            <artifactId>org.jacoco.agent</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.jacoco</groupId>
+            <artifactId>org.jacoco.core</artifactId>
+        </dependency>
     </dependencies>
 
     <build>
@@ -350,6 +359,153 @@
     </build>
 
     <profiles>
+        <!--
+            Opt-in JaCoCo coverage of the code running inside the operator Pods (Cluster, Topic and User Operator).
+            Combine it with a test profile, e.g. -Pacceptance,coverage. The coverage data and the operator jars
+            are collected into ${coverage.dir} and the report is generated into ${coverage.dir}/report.
+            The report can be generated again (e.g. from data downloaded from CI) with:
+              mvn -f systemtest/pom.xml antrun:run@coverage-report -Pcoverage -Dcoverage.dir=<dir>
+        -->
+        <profile>
+            <id>coverage</id>
+            <!-- TEMPORARY, DO NOT MERGE: turn coverage on in CI, where the workflow passes only -P<test profile> -->
+            <activation>
+                <property>
+                    <name>!skipCoverage</name>
+                </property>
+            </activation>
+            <properties>
+                <!-- TEMPORARY, DO NOT MERGE: under TEST_LOG_DIR (systemtest-logs), which CI uploads as an artifact -->
+                <coverage.dir>${strimziRootDirectory}/systemtest-logs/coverage</coverage.dir>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <configuration>
+                            <systemPropertyVariables>
+                                <strimzi.coverage.enabled>true</strimzi.coverage.enabled>
+                                <strimzi.coverage.dir>${coverage.dir}</strimzi.coverage.dir>
+                                <strimzi.coverage.version>${project.version}</strimzi.coverage.version>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <version>${maven.antrun.version}</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.jacoco</groupId>
+                                <artifactId>org.jacoco.ant</artifactId>
+                                <version>${systemtest.jacoco.version}</version>
+                            </dependency>
+                        </dependencies>
+                        <executions>
+                            <execution>
+                                <!-- post-integration-test runs even when tests fail, as failsafe fails the build only in verify -->
+                                <id>coverage-report</id>
+                                <phase>post-integration-test</phase>
+                                <goals>
+                                    <goal>run</goal>
+                                </goals>
+                                <configuration>
+                                    <target xmlns:jacoco="antlib:org.jacoco.ant" xmlns:if="ant:if" xmlns:unless="ant:unless">
+                                        <taskdef uri="antlib:org.jacoco.ant" resource="org/jacoco/ant/antlib.xml" classpathref="maven.plugin.classpath" />
+
+                                        <condition property="coverage.data.present">
+                                            <and>
+                                                <available file="${coverage.dir}/classes/cluster-operator.jar" />
+                                                <resourcecount when="greater" count="0">
+                                                    <fileset dir="${coverage.dir}" includes="exec/*.exec" erroronmissingdir="false" />
+                                                </resourcecount>
+                                            </and>
+                                        </condition>
+
+                                        <echo unless:set="coverage.data.present" message="Coverage: no coverage data or class files found in ${coverage.dir}, skipping the report" />
+
+                                        <jacoco:merge if:set="coverage.data.present" destfile="${coverage.dir}/jacoco.exec">
+                                            <fileset dir="${coverage.dir}/exec" includes="*.exec" />
+                                        </jacoco:merge>
+
+                                        <jacoco:report if:set="coverage.data.present">
+                                            <executiondata>
+                                                <file file="${coverage.dir}/jacoco.exec" />
+                                            </executiondata>
+                                            <structure name="Strimzi operators (system tests)">
+                                                <group name="cluster-operator">
+                                                    <classfiles>
+                                                        <zipfileset src="${coverage.dir}/classes/cluster-operator.jar" includes="**/*.class" excludes="**/ReconciliationLogger.class" />
+                                                    </classfiles>
+                                                    <sourcefiles encoding="UTF-8">
+                                                        <fileset dir="${strimziRootDirectory}/cluster-operator/src/main/java" />
+                                                    </sourcefiles>
+                                                </group>
+                                                <group name="operator-common">
+                                                    <classfiles>
+                                                        <zipfileset src="${coverage.dir}/classes/operator-common.jar" includes="**/*.class" excludes="**/ReconciliationLogger.class" />
+                                                    </classfiles>
+                                                    <sourcefiles encoding="UTF-8">
+                                                        <fileset dir="${strimziRootDirectory}/operator-common/src/main/java" />
+                                                    </sourcefiles>
+                                                </group>
+                                                <group name="topic-operator">
+                                                    <classfiles>
+                                                        <zipfileset src="${coverage.dir}/classes/topic-operator.jar" includes="**/*.class" />
+                                                    </classfiles>
+                                                    <sourcefiles encoding="UTF-8">
+                                                        <fileset dir="${strimziRootDirectory}/topic-operator/src/main/java" />
+                                                    </sourcefiles>
+                                                </group>
+                                                <group name="user-operator">
+                                                    <classfiles>
+                                                        <zipfileset src="${coverage.dir}/classes/user-operator.jar" includes="**/*.class" />
+                                                    </classfiles>
+                                                    <sourcefiles encoding="UTF-8">
+                                                        <fileset dir="${strimziRootDirectory}/user-operator/src/main/java" />
+                                                    </sourcefiles>
+                                                </group>
+                                                <group name="certificate-issuer">
+                                                    <classfiles>
+                                                        <zipfileset src="${coverage.dir}/classes/certificate-issuer.jar" includes="**/*.class" />
+                                                    </classfiles>
+                                                    <sourcefiles encoding="UTF-8">
+                                                        <fileset dir="${strimziRootDirectory}/certificate-issuer/src/main/java" />
+                                                    </sourcefiles>
+                                                </group>
+                                                <group name="config-model">
+                                                    <classfiles>
+                                                        <zipfileset src="${coverage.dir}/classes/config-model.jar" includes="**/*.class" />
+                                                    </classfiles>
+                                                    <sourcefiles encoding="UTF-8">
+                                                        <fileset dir="${strimziRootDirectory}/config-model/src/main/java" />
+                                                    </sourcefiles>
+                                                </group>
+                                                <group name="api">
+                                                    <!-- Same excludes as for the unit test coverage: generated builders and plain model classes -->
+                                                    <classfiles>
+                                                        <zipfileset src="${coverage.dir}/classes/api.jar" includes="**/*.class"
+                                                                    excludes="io/strimzi/api/**/*Fluent*.class,io/strimzi/api/**/*Builder*.class,io/strimzi/api/kafka/model/**/*.class,io/strimzi/api/annotations/**/*.class,io/strimzi/plugin/**/*.class" />
+                                                    </classfiles>
+                                                    <sourcefiles encoding="UTF-8">
+                                                        <fileset dir="${strimziRootDirectory}/api/src/main/java" />
+                                                    </sourcefiles>
+                                                </group>
+                                            </structure>
+                                            <html destdir="${coverage.dir}/report" />
+                                            <xml destfile="${coverage.dir}/report/jacoco.xml" />
+                                            <csv destfile="${coverage.dir}/report/jacoco.csv" />
+                                        </jacoco:report>
+                                    </target>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
         <profile>
             <id>all</id>
             <properties>

@@ -43,6 +43,7 @@ import io.strimzi.systemtest.resources.types.KafkaTopicType;
 import io.strimzi.systemtest.resources.types.KafkaType;
 import io.strimzi.systemtest.resources.types.KafkaUserType;
 import io.strimzi.systemtest.resources.types.StrimziPodSetType;
+import io.strimzi.systemtest.utils.CoverageUtils;
 import io.strimzi.systemtest.utils.StUtils;
 import io.strimzi.test.interfaces.TestSeparator;
 import io.strimzi.test.k8s.KubeClusterResource;
@@ -253,6 +254,9 @@ public abstract class AbstractST implements TestSeparator {
         KubeResourceManager.get().setTestContext(extensionContext);
         LOGGER.debug(String.join("", Collections.nCopies(76, "=")));
         LOGGER.debug("———————————— {}@After Each - Clean up after test ————————————", StUtils.removePackageName(this.getClass().getName()));
+        // Dump the coverage of the operator Pods before the cleanup deletes them (no-op unless the coverage collection is enabled)
+        CoverageUtils.dumpAll("after test " + extensionContext.getDisplayName());
+
         // try with finally is needed because in worst case possible if the Cluster is unable to delete namespaces, which
         // results in `Timeout after 480000 ms waiting for Namespace namespace-136 removal` it throws WaitException and
         // does not proceed with the next method (i.e., afterEachMustExecute()). This ensures that if such problem happen
@@ -273,6 +277,8 @@ public abstract class AbstractST implements TestSeparator {
         KubeResourceManager.get().setTestContext(extensionContext);
         LOGGER.debug(String.join("", Collections.nCopies(76, "=")));
         LOGGER.debug("———————————— {}@After All - Clean up after TestSuite ———————————— ", StUtils.removePackageName(this.getClass().getName()));
+        // Dump the coverage of the operator Pods before the cleanup deletes them (no-op unless the coverage collection is enabled)
+        CoverageUtils.dumpAll("after test suite " + extensionContext.getDisplayName());
         afterAllMayOverride();
         afterAllMustExecute();
         ThreadContext.remove("testClass");
