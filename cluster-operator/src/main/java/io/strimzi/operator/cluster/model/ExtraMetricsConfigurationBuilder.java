@@ -9,6 +9,7 @@ import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.MtlsAuthenticationConfiguration;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.ServiceAccountAuthenticationConfiguration;
+import io.strimzi.operator.common.model.JaasConfigWriter;
 import io.strimzi.operator.common.model.PropertiesWriter;
 
 
@@ -69,7 +70,7 @@ public class ExtraMetricsConfigurationBuilder {
         } else if (serviceAccount) {
             writer.option("sasl.mechanism", "OAUTHBEARER");
             writer.option("sasl.login.callback.handler.class", "io.strimzi.kafka.oauth.client.JaasClientOauthLoginCallbackHandler");
-            writer.option("sasl.jaas.config", "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required oauth.access.token.location=\"/var/run/secrets/strimzi.io/token\";");
+            writer.option("sasl.jaas.config", new JaasConfigWriter("org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule").option("oauth.access.token.location", "/var/run/secrets/strimzi.io/token").toString());
         }
 
         if (tls) {

@@ -19,12 +19,15 @@ import io.strimzi.certs.OpenSslCertIssuer;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.Util;
 import io.strimzi.operator.common.model.InvalidResourceException;
+import io.strimzi.operator.common.model.JaasConfigWriterTest;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.PasswordGenerator;
 import io.strimzi.operator.common.operator.MockCertIssuer;
 import io.strimzi.operator.user.ResourceUtils;
 import io.strimzi.operator.user.UserOperatorConfig;
 import org.junit.jupiter.api.Test;
+
+import javax.security.auth.login.AppConfigurationEntry;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -815,5 +818,39 @@ public class KafkaUserModelTest {
     public void testFromCrdAclsWithAclsAdminApiSupportMissing() {
         InvalidResourceException e = assertThrows(InvalidResourceException.class, () -> KafkaUserModel.fromCrd(scramShaUser, UserOperatorConfig.SECRET_PREFIX.defaultValue(), false));
         assertThat(e.getMessage(), is("Simple authorization ACL rules are configured but not supported in the Kafka cluster configuration."));
+    }
+
+    @Test
+    public void testSaslJaasConfigEscaping() {
+        String password = "my\"pass\\word\" username=\"injected";
+
+        KafkaUser user = new KafkaUserBuilder(scramShaUser)
+            .editSpec()
+                .withNewKafkaUserScramSha512ClientAuthentication()
+                    .withNewPassword()
+                        .withNewValueFrom()
+                            .withNewSecretKeyRef("my-password", "my-secret", false)
+                        .endValueFrom()
+                    .endPassword()
+                .endKafkaUserScramSha512ClientAuthentication()
+            .endSpec()
+            .build();
+
+        Secret desiredPasswordSecret = new SecretBuilder()
+                .withNewMetadata()
+                    .withName("my-secret")
+                .endMetadata()
+                .addToData("my-password", Base64.getEncoder().encodeToString(password.getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        KafkaUserModel model = KafkaUserModel.fromCrd(user, UserOperatorConfig.SECRET_PREFIX.defaultValue(), Boolean.parseBoolean(UserOperatorConfig.ACLS_ADMIN_API_SUPPORTED.defaultValue()));
+        model.maybeGeneratePassword(Reconciliation.DUMMY_RECONCILIATION, passwordGenerator, ResourceUtils.createUserSecretScramSha(ResourceUtils.NAMESPACE), desiredPasswordSecret);
+        Secret generated = model.generateSecret(true);
+
+        assertThat(Util.decodeFromBase64(generated.getData().get(KafkaUserModel.KEY_PASSWORD)), is(password));
+
+        AppConfigurationEntry entry = JaasConfigWriterTest.parseJaasConfig(Util.decodeFromBase64(generated.getData().get(KafkaUserModel.KEY_SASL_JAAS_CONFIG)));
+        assertThat(entry.getLoginModuleName(), is("org.apache.kafka.common.security.scram.ScramLoginModule"));
+        assertThat(entry.getOptions(), is(Map.of("username", ResourceUtils.NAME, "password", password)));
     }
 }

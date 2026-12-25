@@ -37,6 +37,7 @@ import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterConfig;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterModel;
 import io.strimzi.operator.common.InvalidConfigurationException;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.model.JaasConfigWriter;
 import io.strimzi.operator.common.model.OrderedProperties;
 import io.strimzi.operator.common.model.PropertiesWriter;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlConfigurationParameters;
@@ -163,8 +164,9 @@ public class KafkaBrokerConfigurationBuilder {
             } else if (securityContext.authentication() instanceof ServiceAccountAuthenticationConfiguration)  {
                 writer.option("cruise.control.metrics.reporter.sasl.mechanism", "OAUTHBEARER");
                 writer.option("cruise.control.metrics.reporter.sasl.login.callback.handler.class", "io.strimzi.kafka.oauth.client.JaasClientOauthLoginCallbackHandler");
-                writer.option("cruise.control.metrics.reporter.sasl.jaas.config", "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required " +
-                        "oauth.access.token.location=\"/var/run/secrets/strimzi.io/token\";");
+                writer.option("cruise.control.metrics.reporter.sasl.jaas.config", new JaasConfigWriter("org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule")
+                        .option("oauth.access.token.location", "/var/run/secrets/strimzi.io/token")
+                        .toString());
             }
 
             if (ccMetricsReporter.numPartitions() != null) {
@@ -509,18 +511,19 @@ public class KafkaBrokerConfigurationBuilder {
             // Server part of the configuration
             writer.option("listener.name." + listenerName + ".sasl.enabled.mechanisms", "OAUTHBEARER");
             writer.option("listener.name." + listenerName + ".oauthbearer.sasl.server.callback.handler.class", "io.strimzi.kafka.oauth.server.JaasServerOauthValidatorCallbackHandler");
-            writer.option("listener.name." + listenerName + ".oauthbearer.sasl.jaas.config", "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required " +
-                    "unsecuredLoginStringClaim_sub=\"unused\" " +
-                    "oauth.check.access.token.type=\"false\" " +
-                    "oauth.custom.claim.check=\"" + serviceAccountClaimCheck(saConfig.audience(), serviceAccountPrincipals(reconciliation.namespace(), clusterName, deployedComponents)) + "\" " +
-                    "oauth.valid.issuer.uri=\"" + saConfig.issuer() + "\" " +
-                    "oauth.jwks.endpoint.uri=\"" + saConfig.jwksUri() + "\" " +
-                    "oauth.username.claim=\"sub\" " +
-                    "oauth.ssl.truststore.location=\"/var/run/secrets/kubernetes.io/serviceaccount/ca.crt\" " +
-                    "oauth.ssl.truststore.type=\"PEM\" " +
-                    "oauth.include.accept.header=\"false\" " +
-                    "oauth.server.bearer.token.location=\"/var/run/secrets/kubernetes.io/serviceaccount/token\" " +
-                    "oauth.access.token.location=\"/var/run/secrets/strimzi.io/token\";");
+            writer.option("listener.name." + listenerName + ".oauthbearer.sasl.jaas.config", new JaasConfigWriter("org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule")
+                    .option("unsecuredLoginStringClaim_sub", "unused")
+                    .option("oauth.check.access.token.type", "false")
+                    .option("oauth.custom.claim.check", serviceAccountClaimCheck(saConfig.audience(), serviceAccountPrincipals(reconciliation.namespace(), clusterName, deployedComponents)))
+                    .option("oauth.valid.issuer.uri", saConfig.issuer())
+                    .option("oauth.jwks.endpoint.uri", saConfig.jwksUri())
+                    .option("oauth.username.claim", "sub")
+                    .option("oauth.ssl.truststore.location", "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+                    .option("oauth.ssl.truststore.type", "PEM")
+                    .option("oauth.include.accept.header", "false")
+                    .option("oauth.server.bearer.token.location", "/var/run/secrets/kubernetes.io/serviceaccount/token")
+                    .option("oauth.access.token.location", "/var/run/secrets/strimzi.io/token")
+                    .toString());
 
             // Client part of the configuration
             writer.option("listener.name." + listenerName + ".oauthbearer.sasl.mechanism", "OAUTHBEARER");
@@ -589,7 +592,7 @@ public class KafkaBrokerConfigurationBuilder {
         if (auth instanceof KafkaListenerAuthenticationScramSha512) {
             securityProtocol.add(String.format("%s:%s", listenerName, getSecurityProtocol(tls, true)));
             writer.option(String.format("listener.name.%s.scram-sha-512.sasl.jaas.config", listenerNameInProperty),
-                    AuthenticationUtils.jaasConfig("org.apache.kafka.common.security.scram.ScramLoginModule", Map.of()));
+                    new JaasConfigWriter("org.apache.kafka.common.security.scram.ScramLoginModule").toString());
             writer.option(String.format("listener.name.%s.sasl.enabled.mechanisms", listenerNameInProperty), "SCRAM-SHA-512");
             writer.emptyLine();
         } else if (auth instanceof KafkaListenerAuthenticationTls) {
@@ -983,8 +986,9 @@ public class KafkaBrokerConfigurationBuilder {
         } else if (securityContext.authentication() instanceof ServiceAccountAuthenticationConfiguration)  {
             writer.option("rlmm.config.remote.log.metadata.common.client.sasl.mechanism", "OAUTHBEARER");
             writer.option("rlmm.config.remote.log.metadata.common.client.sasl.login.callback.handler.class", "io.strimzi.kafka.oauth.client.JaasClientOauthLoginCallbackHandler");
-            writer.option("rlmm.config.remote.log.metadata.common.client.sasl.jaas.config", "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required " +
-                    "oauth.access.token.location=\"/var/run/secrets/strimzi.io/token\";");
+            writer.option("rlmm.config.remote.log.metadata.common.client.sasl.jaas.config", new JaasConfigWriter("org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule")
+                    .option("oauth.access.token.location", "/var/run/secrets/strimzi.io/token")
+                    .toString());
         }
 
         writer.comment("RSM configs set by the operator and by the user");
@@ -1063,8 +1067,9 @@ public class KafkaBrokerConfigurationBuilder {
         } else if (securityContext.authentication() instanceof ServiceAccountAuthenticationConfiguration)  {
             writer.option("client.quota.callback.static.kafka.admin.sasl.mechanism", "OAUTHBEARER");
             writer.option("client.quota.callback.static.kafka.admin.sasl.login.callback.handler.class", "io.strimzi.kafka.oauth.client.JaasClientOauthLoginCallbackHandler");
-            writer.option("client.quota.callback.static.kafka.admin.sasl.jaas.config", "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required " +
-                    "oauth.access.token.location=\"/var/run/secrets/strimzi.io/token\";");
+            writer.option("client.quota.callback.static.kafka.admin.sasl.jaas.config", new JaasConfigWriter("org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule")
+                    .option("oauth.access.token.location", "/var/run/secrets/strimzi.io/token")
+                    .toString());
 
             excludedPrincipals.addAll(List.of(
                     String.format("User:system:serviceaccount:%s:%s", reconciliation.namespace(), KafkaResources.kafkaComponentName(clusterName)),

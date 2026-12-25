@@ -7,6 +7,7 @@ package io.strimzi.operator.cluster.auth;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.auth.AuthIdentity;
+import io.strimzi.operator.common.model.JaasConfigWriter;
 import org.apache.kafka.common.config.SaslConfigs;
 
 import java.util.HashMap;
@@ -47,15 +48,12 @@ public class RequestedServiceAccountAuthIdentity implements AuthIdentity {
         config.put(SaslConfigs.SASL_MECHANISM, "OAUTHBEARER");
         config.put(SaslConfigs.SASL_LOGIN_CALLBACK_HANDLER_CLASS, KubernetesRequestedServiceAccountTokenLoginCallbackHandler.class.getName());
 
-        String jaasConfig = String.format("org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required "
-                        + "%s=\"%s\" "
-                        + "%s=\"%s\" "
-                        + "%s=\"%s\" "
-                        + "%s=\"%s\";",
-                KubernetesRequestedServiceAccountTokenLoginCallbackHandler.NAMESPACE_CONFIG, namespace,
-                KubernetesRequestedServiceAccountTokenLoginCallbackHandler.SERVICE_ACCOUNT_CONFIG, serviceAccountName,
-                KubernetesRequestedServiceAccountTokenLoginCallbackHandler.AUDIENCE_CONFIG, audience,
-                KubernetesRequestedServiceAccountTokenLoginCallbackHandler.EXPIRATION_SECONDS_CONFIG, expirationSeconds);
+        String jaasConfig = new JaasConfigWriter("org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule")
+                .option(KubernetesRequestedServiceAccountTokenLoginCallbackHandler.NAMESPACE_CONFIG, namespace)
+                .option(KubernetesRequestedServiceAccountTokenLoginCallbackHandler.SERVICE_ACCOUNT_CONFIG, serviceAccountName)
+                .option(KubernetesRequestedServiceAccountTokenLoginCallbackHandler.AUDIENCE_CONFIG, audience)
+                .option(KubernetesRequestedServiceAccountTokenLoginCallbackHandler.EXPIRATION_SECONDS_CONFIG, expirationSeconds)
+                .toString();
         config.put(SaslConfigs.SASL_JAAS_CONFIG, jaasConfig);
 
         return config;

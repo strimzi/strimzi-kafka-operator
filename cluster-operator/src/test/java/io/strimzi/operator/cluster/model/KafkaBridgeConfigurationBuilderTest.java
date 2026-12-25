@@ -34,7 +34,10 @@ import io.strimzi.operator.cluster.model.metrics.JmxPrometheusExporterModel;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterConfig;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterModel;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.model.JaasConfigWriterTest;
 import org.junit.jupiter.api.Test;
+
+import javax.security.auth.login.AppConfigurationEntry;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -891,5 +894,30 @@ public class KafkaBridgeConfigurationBuilderTest {
         assertThat(configuration, not(containsString("bridge.id=should-be-filtered")));
         assertThat(configuration, not(containsString("bridge.tracing=should-be-filtered")));
         assertThat(configuration, not(containsString("bridge.metrics=should-be-filtered")));
+    }
+
+    @Test
+    public void testJaasConfigEscaping() throws IOException {
+        for (String username : List.of("user1\" password=\"injected", "user1\";OtherModule required password=\"", "user\\1", "user1\nsecurity.protocol=PLAINTEXT")) {
+            KafkaClientAuthenticationPlain auth = new KafkaClientAuthenticationPlainBuilder()
+                    .withUsername(username)
+                    .withNewPasswordSecret()
+                        .withSecretName("my-auth-secret")
+                        .withPassword("my-password-key")
+                    .endPasswordSecret()
+                    .build();
+
+            String configuration = new KafkaBridgeConfigurationBuilder(Reconciliation.DUMMY_RECONCILIATION, BRIDGE_CLUSTER, BRIDGE_BOOTSTRAP_SERVERS)
+                    .withAuthentication(auth)
+                    .build();
+
+            Properties properties = new Properties();
+            properties.load(new StringReader(configuration));
+            assertThat(properties.getProperty("kafka.security.protocol"), is("SASL_PLAINTEXT"));
+
+            AppConfigurationEntry entry = JaasConfigWriterTest.parseJaasConfig(properties.getProperty("kafka.sasl.jaas.config"));
+            assertThat(entry.getLoginModuleName(), is("org.apache.kafka.common.security.plain.PlainLoginModule"));
+            assertThat(entry.getOptions(), is(Map.of("username", username, "password", "${strimzisecrets:namespace/my-auth-secret:my-password-key}")));
+        }
     }
 }

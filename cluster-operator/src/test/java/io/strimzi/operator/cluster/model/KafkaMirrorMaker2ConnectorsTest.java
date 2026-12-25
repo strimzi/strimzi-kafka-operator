@@ -14,6 +14,7 @@ import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2ClusterSpecBuild
 import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2MirrorSpecBuilder;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterConfig;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.model.JaasConfigWriterTest;
 import org.junit.jupiter.api.Test;
 
 import javax.security.auth.login.AppConfigurationEntry;
@@ -489,7 +490,7 @@ public class KafkaMirrorMaker2ConnectorsTest {
         KafkaMirrorMaker2Connectors.addClusterToMirrorMaker2ConnectorConfig(Reconciliation.DUMMY_RECONCILIATION, config, cluster, PREFIX);
 
         String jaasConfig = (String) config.remove("prefix.sasl.jaas.config");
-        AppConfigurationEntry configEntry = AuthenticationUtilsTest.parseJaasConfig(jaasConfig);
+        AppConfigurationEntry configEntry = JaasConfigWriterTest.parseJaasConfig(jaasConfig);
         assertThat(configEntry.getLoginModuleName(), is("org.apache.kafka.common.security.plain.PlainLoginModule"));
         assertThat(configEntry.getOptions(),
                 is(Map.of("username", "shaza",
@@ -520,7 +521,7 @@ public class KafkaMirrorMaker2ConnectorsTest {
         KafkaMirrorMaker2Connectors.addClusterToMirrorMaker2ConnectorConfig(Reconciliation.DUMMY_RECONCILIATION, config, cluster, PREFIX);
 
         String jaasConfig = (String) config.remove("prefix.sasl.jaas.config");
-        AppConfigurationEntry configEntry = AuthenticationUtilsTest.parseJaasConfig(jaasConfig);
+        AppConfigurationEntry configEntry = JaasConfigWriterTest.parseJaasConfig(jaasConfig);
         assertThat(configEntry.getLoginModuleName(), is("org.apache.kafka.common.security.scram.ScramLoginModule"));
         assertThat(configEntry.getOptions(),
                 is(Map.of("username", "shaza",
@@ -554,7 +555,7 @@ public class KafkaMirrorMaker2ConnectorsTest {
         KafkaMirrorMaker2Connectors.addClusterToMirrorMaker2ConnectorConfig(Reconciliation.DUMMY_RECONCILIATION, config, cluster, PREFIX);
 
         String jaasConfig = (String) config.remove("prefix.sasl.jaas.config");
-        AppConfigurationEntry configEntry = AuthenticationUtilsTest.parseJaasConfig(jaasConfig);
+        AppConfigurationEntry configEntry = JaasConfigWriterTest.parseJaasConfig(jaasConfig);
         assertThat("org.apache.kafka.common.security.scram.ScramLoginModule", is(configEntry.getLoginModuleName()));
         assertThat(configEntry.getOptions(),
                 is(Map.of("username", "shaza",
