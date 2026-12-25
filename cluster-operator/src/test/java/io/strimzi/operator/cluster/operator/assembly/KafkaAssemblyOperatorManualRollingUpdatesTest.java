@@ -16,6 +16,7 @@ import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListenerBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
 import io.strimzi.api.kafka.model.nodepool.KafkaNodePool;
 import io.strimzi.api.kafka.model.nodepool.KafkaNodePoolBuilder;
+import io.strimzi.api.kafka.model.nodepool.KafkaNodePoolList;
 import io.strimzi.api.kafka.model.nodepool.ProcessRoles;
 import io.strimzi.api.kafka.model.podset.StrimziPodSet;
 import io.strimzi.certs.CertIssuer;
@@ -161,6 +162,9 @@ public class KafkaAssemblyOperatorManualRollingUpdatesTest {
         when(mockPodOps.listAsync(any(), eq(kafkaCluster.getSelectorLabels()))).thenReturn(CompletableFuture.completedFuture(Collections.emptyList()));
         when(mockPodOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(Collections.emptyList()));
 
+        CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(POOL_CONTROLLERS, POOL_BROKERS)));
+
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
         when(mockKafkaOps.getAsync(eq(NAMESPACE), eq(CLUSTER_NAME))).thenReturn(CompletableFuture.completedFuture(KAFKA));
         when(mockKafkaOps.get(eq(NAMESPACE), eq(CLUSTER_NAME))).thenReturn(KAFKA);
@@ -230,6 +234,9 @@ public class KafkaAssemblyOperatorManualRollingUpdatesTest {
 
         PodOperator mockPodOps = supplier.podOperations;
         when(mockPodOps.listAsync(any(), eq(kafkaCluster.getSelectorLabels()))).thenReturn(CompletableFuture.completedFuture(Collections.emptyList()));
+
+        CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(POOL_CONTROLLERS, POOL_BROKERS)));
 
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
         when(mockKafkaOps.getAsync(eq(NAMESPACE), eq(CLUSTER_NAME))).thenReturn(CompletableFuture.completedFuture(KAFKA));
@@ -303,6 +310,9 @@ public class KafkaAssemblyOperatorManualRollingUpdatesTest {
             return CompletableFuture.completedFuture(pods);
         });
 
+        CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(POOL_CONTROLLERS, POOL_BROKERS)));
+
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
         when(mockKafkaOps.getAsync(eq(NAMESPACE), eq(CLUSTER_NAME))).thenReturn(CompletableFuture.completedFuture(KAFKA));
         when(mockKafkaOps.get(eq(NAMESPACE), eq(CLUSTER_NAME))).thenReturn(KAFKA);
@@ -375,6 +385,9 @@ public class KafkaAssemblyOperatorManualRollingUpdatesTest {
             return CompletableFuture.completedFuture(pods);
         });
 
+        CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(POOL_CONTROLLERS, POOL_BROKERS)));
+
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
         when(mockKafkaOps.getAsync(eq(NAMESPACE), eq(CLUSTER_NAME))).thenReturn(CompletableFuture.completedFuture(KAFKA));
         when(mockKafkaOps.get(eq(NAMESPACE), eq(CLUSTER_NAME))).thenReturn(KAFKA);
@@ -440,8 +453,8 @@ public class KafkaAssemblyOperatorManualRollingUpdatesTest {
             this.mockKafkaReconciler = mockKafkaReconciler;
         }
 
-        ReconciliationState createReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly) {
-            return new MockReconciliationState(reconciliation, kafkaAssembly);
+        ReconciliationState createReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly, List<KafkaNodePool> nodePools) {
+            return new MockReconciliationState(reconciliation, kafkaAssembly, nodePools);
         }
 
         @Override
@@ -452,8 +465,8 @@ public class KafkaAssemblyOperatorManualRollingUpdatesTest {
         }
 
         class MockReconciliationState extends KafkaAssemblyOperator.ReconciliationState {
-            MockReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly) {
-                super(reconciliation, kafkaAssembly);
+            MockReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly, List<KafkaNodePool> nodePools) {
+                super(reconciliation, kafkaAssembly, nodePools);
             }
 
             @Override
