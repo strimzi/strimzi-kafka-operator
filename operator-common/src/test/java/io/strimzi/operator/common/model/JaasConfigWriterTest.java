@@ -62,13 +62,30 @@ public class JaasConfigWriterTest {
         assertThrows(IllegalArgumentException.class, () -> new JaasConfigWriter("org.example.Module required;"));
         assertThrows(IllegalArgumentException.class, () -> new JaasConfigWriter("org.example.Module=x"));
         assertThrows(NullPointerException.class, () -> new JaasConfigWriter(null));
+        assertThrows(IllegalArgumentException.class, () -> new JaasConfigWriter("1org.example.Module"));
 
         JaasConfigWriter writer = new JaasConfigWriter("org.example.Module");
         assertThrows(IllegalArgumentException.class, () -> writer.option("", "value"));
         assertThrows(IllegalArgumentException.class, () -> writer.option("key=\"value\" other", "value"));
         assertThrows(IllegalArgumentException.class, () -> writer.option("key;", "value"));
+        assertThrows(IllegalArgumentException.class, () -> writer.option("1key", "value"));
+        assertThrows(IllegalArgumentException.class, () -> writer.option(".key", "value"));
+        assertThrows(IllegalArgumentException.class, () -> writer.option("-key", "value"));
         assertThrows(NullPointerException.class, () -> writer.option(null, "value"));
         assertThrows(NullPointerException.class, () -> writer.option("key", null));
+    }
+
+    @Test
+    public void testValidNames() {
+        String jaasConfig = new JaasConfigWriter("org.example.Module")
+                .option("_key", "value1")
+                .option("$key", "value2")
+                .option("key-1.x_y$", "value3")
+                .toString();
+
+        AppConfigurationEntry entry = parseJaasConfig(jaasConfig);
+        assertThat(entry.getLoginModuleName(), is("org.example.Module"));
+        assertThat(entry.getOptions(), is(Map.of("_key", "value1", "$key", "value2", "key-1.x_y$", "value3")));
     }
 
     /**

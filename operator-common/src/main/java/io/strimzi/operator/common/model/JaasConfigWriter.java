@@ -16,8 +16,10 @@ import java.util.regex.Pattern;
  * modules. The login module flag is always set to "required".
  */
 public class JaasConfigWriter {
-    // Login module names are Java class names and option keys are defined by Strimzi
-    private static final Pattern NAME_PATTERN = Pattern.compile("^[A-Za-z0-9_.$-]+$");
+    // Login module names are Java class names and option keys are defined by Strimzi. The pattern follows what Kafka's
+    // JAAS parser accepts as a word: it has to start with a letter, '_', or '$' (names starting with a digit, '.', or '-'
+    // would be parsed as numbers).
+    private static final Pattern NAME_PATTERN = Pattern.compile("^[A-Za-z_$][A-Za-z0-9_.$-]*$");
 
     private final String loginModule;
     private final List<String> options = new ArrayList<>();
