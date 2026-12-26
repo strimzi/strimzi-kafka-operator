@@ -4,6 +4,7 @@
  */
 package io.strimzi.operator.cluster.gatekeeper;
 
+import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.strimzi.api.kafka.model.kafka.Kafka;
 import io.strimzi.api.kafka.model.kafka.KafkaBuilder;
 import io.strimzi.api.kafka.model.kafka.KafkaStatus;
@@ -37,7 +38,7 @@ public class GatekeeperKafkaReconciliationUtils {
     /**
      * Runs a create-or-update reconciliation of a Kafka cluster surrounded by the Gatekeeper entry and exit phases. The
      * plugins receive copies of the resources in the entry phase. They can modify the Kafka resource and its node pools,
-     * but they cannot add, remove, or rename the node pools.
+     * but they cannot change their names or namespaces and they cannot add or remove node pools.
      * <p>
      * The exit phase is run only for the Kafka resource and receives the resources as they were reconciled, or the
      * original resources when the entry phase was rejected. The exit phase for the node pools is run by the
@@ -66,7 +67,7 @@ public class GatekeeperKafkaReconciliationUtils {
 
         return VertxUtil.toFuture(ClusterOperatorGatekeeperPluginInvoker.kafkaEntry(new GatekeeperKafkaEntryContextImpl(), kafkaCopy, nodePoolCopies))
                 .map(resources -> {
-                    validateNodePoolsUnchanged(nodePools, resources.kafkaNodePools());
+                    validateIdentityUnchanged(kafka, nodePools, resources);
                     return resources;
                 })
                 .transform(entryResult -> {
@@ -122,19 +123,27 @@ public class GatekeeperKafkaReconciliationUtils {
     }
 
     /**
-     * Checks that the plugins did not add, remove, or rename any node pools. Removing a node pool would for example delete
-     * its Pods.
+     * Checks that the plugins did not change the name or namespace of the Kafka resource and that they did not add, remove,
+     * rename, or move any node pools. Otherwise, the operator would for example delete the Pods of a removed node pool or
+     * update the status of a different resource.
      */
-    private static void validateNodePoolsUnchanged(List<KafkaNodePool> original, List<KafkaNodePool> current) {
-        List<String> originalNames = nodePoolNames(original);
-        List<String> currentNames = nodePoolNames(current);
+    private static void validateIdentityUnchanged(Kafka kafka, List<KafkaNodePool> nodePools, KafkaAndKafkaNodePools current) {
+        String kafkaId = namespaceAndName(kafka);
+        String currentKafkaId = namespaceAndName(current.kafka());
 
-        if (!originalNames.equals(currentNames)) {
-            throw new InvalidConfigurationException("Gatekeeper plugins cannot add, remove, or rename KafkaNodePools (expected: " + originalNames + ", returned by the plugins: " + currentNames + ")");
+        if (!kafkaId.equals(currentKafkaId)) {
+            throw new InvalidConfigurationException("Gatekeeper plugins cannot change the name or namespace of the Kafka resource (expected: " + kafkaId + ", returned by the plugins: " + currentKafkaId + ")");
+        }
+
+        List<String> nodePoolIds = nodePools.stream().map(GatekeeperKafkaReconciliationUtils::namespaceAndName).sorted().toList();
+        List<String> currentNodePoolIds = current.kafkaNodePools().stream().map(GatekeeperKafkaReconciliationUtils::namespaceAndName).sorted().toList();
+
+        if (!nodePoolIds.equals(currentNodePoolIds)) {
+            throw new InvalidConfigurationException("Gatekeeper plugins cannot add, remove, or rename KafkaNodePools or change their namespace (expected: " + nodePoolIds + ", returned by the plugins: " + currentNodePoolIds + ")");
         }
     }
 
-    private static List<String> nodePoolNames(List<KafkaNodePool> nodePools) {
-        return nodePools.stream().map(pool -> pool.getMetadata().getName()).sorted().toList();
+    private static String namespaceAndName(HasMetadata resource) {
+        return resource.getMetadata().getNamespace() + "/" + resource.getMetadata().getName();
     }
 }

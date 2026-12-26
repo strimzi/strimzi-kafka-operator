@@ -219,23 +219,41 @@ public class KafkaAssemblyOperatorGatekeeperTest {
 
     @Test
     public void testPluginsCannotChangeListOfNodePools() {
+        KafkaNodePool otherNamespace = new KafkaNodePoolBuilder(pool("pool-b")).editMetadata().withNamespace("other-namespace").endMetadata().build();
+
         for (List<KafkaNodePool> pools : List.of(
                 List.of(pool("pool-a")),
                 List.of(pool("pool-a"), pool("pool-b"), pool("pool-c")),
-                List.of(pool("pool-a"), pool("renamed")))) {
-            GatekeeperPluginFactory.initializeForTests(List.of(new GatekeeperKafkaMutatingPlugin() {
-                @Override
-                public CompletionStage<KafkaAndKafkaNodePools> kafkaEntry(GatekeeperKafkaEntryContext context, Kafka kafka, List<KafkaNodePool> kafkaNodePools) {
-                    return CompletableFuture.completedFuture(new KafkaAndKafkaNodePools(kafka, pools));
-                }
-            }));
-
-            KafkaStatus status = failedStatus(operator.createOrUpdate(RECONCILIATION, KAFKA));
-
-            assertThat(status.getConditions().get(0).getReason(), is("InvalidConfigurationException"));
-            assertThat(status.getConditions().get(0).getMessage(), containsString("cannot add, remove, or rename KafkaNodePools"));
-            assertThat(operator.kafka, is(nullValue()));
+                List.of(pool("pool-a"), pool("renamed")),
+                List.of(pool("pool-a"), otherNamespace))) {
+            assertEntryResultIsRejected(new KafkaAndKafkaNodePools(KAFKA, pools), "Gatekeeper plugins cannot add, remove, or rename KafkaNodePools or change their namespace");
         }
+    }
+
+    @Test
+    public void testPluginsCannotChangeNameOrNamespaceOfKafka() {
+        List<KafkaNodePool> pools = List.of(pool("pool-a"), pool("pool-b"));
+
+        for (Kafka kafka : List.of(
+                new KafkaBuilder(KAFKA).editMetadata().withName("renamed").endMetadata().build(),
+                new KafkaBuilder(KAFKA).editMetadata().withNamespace("other-namespace").endMetadata().build())) {
+            assertEntryResultIsRejected(new KafkaAndKafkaNodePools(kafka, pools), "Gatekeeper plugins cannot change the name or namespace of the Kafka resource");
+        }
+    }
+
+    private void assertEntryResultIsRejected(KafkaAndKafkaNodePools entryResult, String expectedMessage) {
+        GatekeeperPluginFactory.initializeForTests(List.of(new GatekeeperKafkaMutatingPlugin() {
+            @Override
+            public CompletionStage<KafkaAndKafkaNodePools> kafkaEntry(GatekeeperKafkaEntryContext context, Kafka kafka, List<KafkaNodePool> kafkaNodePools) {
+                return CompletableFuture.completedFuture(entryResult);
+            }
+        }));
+
+        KafkaStatus status = failedStatus(operator.createOrUpdate(RECONCILIATION, KAFKA));
+
+        assertThat(status.getConditions().get(0).getReason(), is("InvalidConfigurationException"));
+        assertThat(status.getConditions().get(0).getMessage(), containsString(expectedMessage));
+        assertThat(operator.kafka, is(nullValue()));
     }
 
     @Test
