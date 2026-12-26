@@ -11,6 +11,10 @@ package io.strimzi.plugin.gatekeeper;
  * <p>
  * Plugins are loaded once at operator startup and initialized through their {@link #configure(GatekeeperPluginConfigurationContext)}
  * method.
+ * <p>
+ * When the entry method of a plugin fails, the resource is rejected and the entry methods of the following plugins are not
+ * invoked. When the exit method of a plugin fails, only the changes done to the status by this plugin are dropped and the exit
+ * methods of the other plugins are still invoked. In both cases, the reconciliation fails.
  */
 public interface GatekeeperPlugin {
     /**

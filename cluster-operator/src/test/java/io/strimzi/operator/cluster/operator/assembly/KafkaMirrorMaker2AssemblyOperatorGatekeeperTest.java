@@ -4,6 +4,7 @@
  */
 package io.strimzi.operator.cluster.operator.assembly;
 
+import io.strimzi.api.kafka.model.common.Condition;
 import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2;
 import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2Builder;
 import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2MirrorSpecBuilder;
@@ -198,13 +199,17 @@ public class KafkaMirrorMaker2AssemblyOperatorGatekeeperTest {
     }
 
     @Test
-    public void testExitFailureKeepsComputedStatus() {
-        GatekeeperPluginFactory.initializeForTests(List.of(new RejectingPlugin(false, true, false)));
+    public void testExitFailureFailsReconciliationAndKeepsChangesFromOtherPlugins() {
+        // The exit runs in reverse order => the mutating plugin runs once before and once after the failing plugin
+        GatekeeperPluginFactory.initializeForTests(List.of(new MutatingPlugin(), new RejectingPlugin(false, true, false), new MutatingPlugin()));
 
-        Future<KafkaMirrorMaker2Status> result = operator.createOrUpdate(RECONCILIATION, RESOURCE);
+        KafkaMirrorMaker2Status status = failedStatus(operator.createOrUpdate(RECONCILIATION, RESOURCE));
 
-        assertThat(result.succeeded(), is(true));
-        assertThat(result.result().getConditions().get(0).getType(), is("Ready"));
+        assertThat(order, contains("entry", "entry", "exit", "exit"));
+        assertThat(status.getObservedGeneration(), is(1874L));
+        assertThat(status.getConditions().stream().map(Condition::getType).toList(), is(List.of("NotReady")));
+        assertThat(status.getConditions().get(0).getReason(), is("IllegalArgumentException"));
+        assertThat(status.getConditions().get(0).getMessage(), is("rejected by plugin"));
     }
 
     @Test

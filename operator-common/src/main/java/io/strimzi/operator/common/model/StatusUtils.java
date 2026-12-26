@@ -20,8 +20,10 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -226,6 +228,26 @@ public class StatusUtils {
             status.setObservedGeneration(resource.getMetadata().getGeneration());
         }
         status.setConditions(Collections.singletonList(condition));
+    }
+
+    /**
+     * Marks an already computed status as failed. The {@code Ready} condition is replaced by a {@code NotReady} condition
+     * with the error, everything else in the status is kept.
+     *
+     * @param status    Status which should be marked as failed
+     * @param error     Reconciliation error
+     */
+    public static void replaceReadyWithNotReady(Status status, Throwable error) {
+        List<Condition> conditions = new ArrayList<>();
+
+        if (status.getConditions() != null) {
+            status.getConditions().stream()
+                    .filter(condition -> !"Ready".equals(condition.getType()) && !"NotReady".equals(condition.getType()))
+                    .forEach(conditions::add);
+        }
+
+        conditions.add(buildConditionFromException("NotReady", "True", error));
+        status.setConditions(conditions);
     }
 
     /**

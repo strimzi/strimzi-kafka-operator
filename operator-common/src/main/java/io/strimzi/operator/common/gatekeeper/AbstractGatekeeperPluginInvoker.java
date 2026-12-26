@@ -4,11 +4,16 @@
  */
 package io.strimzi.operator.common.gatekeeper;
 
+import io.strimzi.api.kafka.model.kafka.Status;
+import io.strimzi.operator.common.ReconciliationException;
+import io.strimzi.operator.common.ReconciliationLogger;
+import io.strimzi.operator.common.Util;
 import io.strimzi.plugin.gatekeeper.GatekeeperPlugin;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BiFunction;
@@ -20,27 +25,18 @@ import java.util.function.UnaryOperator;
  * implementation of the plugin invocation logic, which is used by the concrete invokers for each operator.
  */
 public abstract class AbstractGatekeeperPluginInvoker {
-    /**
-     * The reconciliation phase in which the plugins are invoked. It determines the order in which they are called:
-     * the configured order for the entry phase and the reverse order for the exit phase.
-     */
-    protected enum Phase {
-        ENTRY,
-        EXIT
-    }
+    private static final ReconciliationLogger LOGGER = ReconciliationLogger.create(AbstractGatekeeperPluginInvoker.class);
 
     /**
-     * Invokes a single chain of plugins for one operand and phase. It loads the plugins for the given operand from the
-     * factory, orders them according to the phase (the configured order for the entry phase, the reverse for the exit
-     * phase) and iterates them. Based on the interface each plugin implements, it is invoked either as a mutating or as a
+     * Invokes the entry phase of all the plugins of one operand - both mutating and validating - as a single chain in the
+     * configured order. Based on the interface each plugin implements, it is invoked either as a mutating or as a
      * validating plugin. A mutating plugin receives the current value, and the (possibly modified) value it returns is
      * passed to the next plugin. A validating plugin is invoked through the {@code validate} function (which is expected
-     * to pass it only copies of the resources and status) and the original value is passed on unchanged. The chain stops,
-     * completing exceptionally, as soon as any plugin fails.
+     * to pass it only copies of the resources) and the original value is passed on unchanged. The chain stops, completing
+     * exceptionally, as soon as any plugin fails.
      *
      * @param mutatingType      The mutating plugin interface for this operand
      * @param validatingType    The validating plugin interface for this operand
-     * @param phase             The reconciliation phase, determining the order in which the plugins are invoked
      * @param initialValue      The initial value passed to the first plugin
      * @param mutate            Function invoking a mutating plugin with the current value
      * @param validate          Function invoking a validating plugin with the current value
@@ -50,38 +46,104 @@ public abstract class AbstractGatekeeperPluginInvoker {
      *
      * @return  A completion stage with the value produced by the last plugin (or the initial value if there are none)
      */
-    protected static <M, D, V> CompletionStage<V> chain(
+    protected static <M, D, V> CompletionStage<V> entry(
             Class<M> mutatingType,
             Class<D> validatingType,
-            Phase phase,
             V initialValue,
             BiFunction<M, V, CompletionStage<V>> mutate,
             BiFunction<D, V, CompletionStage<Void>> validate) {
-        // Collect the plugins of this operand - both mutating and validating - preserving the configured order
+        CompletionStage<V> result = CompletableFuture.completedFuture(initialValue);
+
+        for (GatekeeperPlugin plugin : plugins(mutatingType, validatingType)) {
+            result = result.thenCompose(current -> invoke(plugin, mutatingType, validatingType, current, mutate, validate));
+        }
+
+        return result;
+    }
+
+    /**
+     * Invokes the exit phase of all the plugins of one operand - both mutating and validating - as a single chain in the
+     * reverse of the configured order. The plugins are invoked in the same way as in the entry phase, but a failing plugin
+     * does not stop the chain and does not affect the other plugins: Its changes to the status are dropped, and the next
+     * plugin receives the status as it was before the failing plugin. When any of the plugins fails, the returned stage
+     * fails after all the plugins were invoked.
+     *
+     * @param mutatingType      The mutating plugin interface for this operand
+     * @param validatingType    The validating plugin interface for this operand
+     * @param status            The status passed to the first plugin. It is never modified, the plugins receive only copies.
+     * @param copy              Function creating a deep copy of the status
+     * @param mutate            Function invoking a mutating plugin with the current status
+     * @param validate          Function invoking a validating plugin with the current status
+     * @param <M>               The type of the mutating plugin
+     * @param <D>               The type of the validating plugin
+     * @param <S>               The type of the status chained through the plugins
+     *
+     * @return  A completion stage with the status after it passed through all the plugins. When any of the plugins failed,
+     *          it fails with a {@link ReconciliationException} with the status produced by the plugins that did not fail
+     *          and with the error from the first failed plugin.
+     */
+    protected static <M, D, S extends Status> CompletionStage<S> exit(
+            Class<M> mutatingType,
+            Class<D> validatingType,
+            S status,
+            UnaryOperator<S> copy,
+            BiFunction<M, S, CompletionStage<S>> mutate,
+            BiFunction<D, S, CompletionStage<Void>> validate) {
+        List<GatekeeperPlugin> plugins = plugins(mutatingType, validatingType);
+        Collections.reverse(plugins);
+
+        // The plugins are invoked one after another => the list is never modified concurrently
+        List<Throwable> failures = new ArrayList<>();
+        CompletionStage<S> result = CompletableFuture.completedFuture(status);
+
+        for (GatekeeperPlugin plugin : plugins) {
+            result = result.thenCompose(current -> CompletableFuture.completedFuture(copy(current, copy))
+                    // Invoked from a new stage to handle also the exceptions thrown directly by the plugin
+                    .thenCompose(currentCopy -> invoke(plugin, mutatingType, validatingType, currentCopy, mutate, validate))
+                    .thenApply(newStatus -> Objects.requireNonNull(newStatus, "The Gatekeeper plugin returned null instead of a status"))
+                    .exceptionally(error -> {
+                        Throwable cause = Util.maybeUnwrapCompletionException(error);
+                        LOGGER.errorOp("Gatekeeper plugin {} failed in the exit phase and its changes to the status are ignored", plugin.getClass().getName(), cause);
+                        failures.add(cause);
+                        return current;
+                    }));
+        }
+
+        return result.thenCompose(finalStatus -> failures.isEmpty()
+                ? CompletableFuture.completedFuture(finalStatus)
+                : CompletableFuture.failedFuture(new ReconciliationException(finalStatus, failures.get(0))));
+    }
+
+    /**
+     * Collects the plugins of one operand - both mutating and validating - in the configured order
+     */
+    private static List<GatekeeperPlugin> plugins(Class<?> mutatingType, Class<?> validatingType) {
         List<GatekeeperPlugin> plugins = new ArrayList<>();
+
         for (GatekeeperPlugin plugin : GatekeeperPluginFactory.getPlugins()) {
             if (mutatingType.isInstance(plugin) || validatingType.isInstance(plugin)) {
                 plugins.add(plugin);
             }
         }
 
-        if (phase == Phase.EXIT) {
-            Collections.reverse(plugins);
+        return plugins;
+    }
+
+    /**
+     * Invokes a single plugin as a mutating or validating plugin based on the interface it implements
+     */
+    private static <M, D, V> CompletionStage<V> invoke(
+            GatekeeperPlugin plugin,
+            Class<M> mutatingType,
+            Class<D> validatingType,
+            V current,
+            BiFunction<M, V, CompletionStage<V>> mutate,
+            BiFunction<D, V, CompletionStage<Void>> validate) {
+        if (mutatingType.isInstance(plugin)) {
+            return mutate.apply(mutatingType.cast(plugin), current);
+        } else {
+            return validate.apply(validatingType.cast(plugin), current).thenApply(ignored -> current);
         }
-
-        CompletionStage<V> result = CompletableFuture.completedFuture(initialValue);
-
-        for (GatekeeperPlugin plugin : plugins) {
-            if (mutatingType.isInstance(plugin)) {
-                M mutating = mutatingType.cast(plugin);
-                result = result.thenCompose(current -> mutate.apply(mutating, current));
-            } else if (validatingType.isInstance(plugin)) {
-                D validating = validatingType.cast(plugin);
-                result = result.thenCompose(current -> validate.apply(validating, current).thenApply(ignored -> current));
-            }
-        }
-
-        return result;
     }
 
     /**

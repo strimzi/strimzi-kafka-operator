@@ -36,10 +36,9 @@ public class UserOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPlugi
      * @return  A completion stage with the KafkaUser resource after it passed through all the plugins
      */
     public static CompletionStage<KafkaUser> kafkaUserEntry(GatekeeperKafkaUserEntryContext context, KafkaUser kafkaUser) {
-        return chain(
+        return entry(
                 GatekeeperKafkaUserMutatingPlugin.class,
                 GatekeeperKafkaUserValidatingPlugin.class,
-                Phase.ENTRY,
                 kafkaUser,
                 (plugin, current) -> plugin.kafkaUserEntry(context, current),
                 (plugin, current) -> plugin.kafkaUserEntry(context, copy(current, item -> new KafkaUserBuilder(item).build())));
@@ -54,14 +53,15 @@ public class UserOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPlugi
      * @param kafkaUser   The KafkaUser custom resource being reconciled
      * @param status    The status computed for the KafkaUser resource
      *
-     * @return  A completion stage with the KafkaUser status after it passed through all the plugins
+     * @return  A completion stage with the KafkaUser status after it passed through all the plugins. When any of them failed,
+     *          it fails with a ReconciliationException with the status from the plugins that did not fail.
      */
     public static CompletionStage<KafkaUserStatus> kafkaUserExit(GatekeeperKafkaUserExitContext context, KafkaUser kafkaUser, KafkaUserStatus status) {
-        return chain(
+        return exit(
                 GatekeeperKafkaUserMutatingPlugin.class,
                 GatekeeperKafkaUserValidatingPlugin.class,
-                Phase.EXIT,
                 status,
+                item -> new KafkaUserStatusBuilder(item).build(),
                 (plugin, currentStatus) -> plugin.kafkaUserExit(context, kafkaUser, currentStatus),
                 (plugin, currentStatus) -> plugin.kafkaUserExit(context, copy(kafkaUser, item -> new KafkaUserBuilder(item).build()), copy(currentStatus, item -> new KafkaUserStatusBuilder(item).build())));
     }

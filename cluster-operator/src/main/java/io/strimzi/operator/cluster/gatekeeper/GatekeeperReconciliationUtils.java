@@ -65,15 +65,15 @@ public class GatekeeperReconciliationUtils {
                 .onComplete(reconcileResult -> {
                     if (reconcileResult.succeeded()) {
                         // The reconciliation succeeded => run the exit phase on the computed status and complete with it
-                        runExit(reconciliation, resource, reconcileResult.result(), exit)
+                        runExit(reconciliation, resource, reconcileResult.result(), null, exit)
                                 .onComplete(promise);
                     } else if (reconcileResult.cause() instanceof ReconciliationException e) {
                         // The reconciliation failed but produced a status => run the exit phase on it, but keep the
                         // reconciliation failure so that the status is persisted and the reconciliation is still failed
                         @SuppressWarnings("unchecked")
                         S status = (S) e.getStatus();
-                        runExit(reconciliation, resource, status, exit)
-                                .onComplete(exitResult -> promise.fail(new ReconciliationException(exitResult.result(), e.getCause())));
+                        runExit(reconciliation, resource, status, e.getCause(), exit)
+                                .onComplete(promise);
                     } else {
                         // The reconciliation failed without producing a status (for example, the entry phase rejected it).
                         // Following the proposal, this is treated as a reconciliation failure: a status carrying the error
@@ -84,8 +84,8 @@ public class GatekeeperReconciliationUtils {
                         Throwable cause = Util.maybeUnwrapCompletionException(reconcileResult.cause());
                         S status = statusSupplier.get();
                         StatusUtils.setStatusConditionAndObservedGeneration(resource, status, cause);
-                        runExit(reconciliation, resource, status, exit)
-                                .onComplete(exitResult -> promise.fail(new ReconciliationException(exitResult.result(), cause)));
+                        runExit(reconciliation, resource, status, cause, exit)
+                                .onComplete(promise);
                     }
                 });
 
@@ -93,19 +93,51 @@ public class GatekeeperReconciliationUtils {
     }
 
     /**
-     * Runs the exit phase and, if it fails, logs the failure and falls back to the status computed before the exit
-     * phase. The returned Future therefore always succeeds.
+     * Runs the exit phase. When the reconciliation already failed, the returned Future always fails with the original error.
+     * When the reconciliation succeeded, but some of the exit plugins failed, the reconciliation fails as well and the
+     * {@code Ready} condition is replaced with the error from the plugin. In both cases, the changes done to the status by
+     * the plugins that did not fail are kept.
+     *
+     * @param reconciliation        Reconciliation marker
+     * @param resource              The custom resource passed to the exit phase
+     * @param status                The status computed by the reconciliation
+     * @param reconciliationError   The error that caused the reconciliation to fail or null if the reconciliation succeeded
+     * @param exit                  The exit phase invoker for the resource kind
+     *
+     * @param <T>   Type of the custom resource
+     * @param <S>   Type of the custom resource status
+     *
+     * @return  Future that completes with the status after it passed through the exit phase or fails with
+     *          {@link ReconciliationException} with the status which should be persisted
      */
     static <T, S extends Status> Future<S> runExit(
             Reconciliation reconciliation,
             T resource,
             S status,
+            Throwable reconciliationError,
             BiFunction<T, S, CompletionStage<S>> exit
     ) {
         return VertxUtil.toFuture(exit.apply(resource, status))
-                .recover(error -> {
-                    LOGGER.errorCr(reconciliation, "Gatekeeper exit plugins failed", error);
-                    return Future.succeededFuture(status);
+                .transform(exitResult -> {
+                    if (exitResult.succeeded()) {
+                        return reconciliationError == null
+                                ? Future.succeededFuture(exitResult.result())
+                                : Future.failedFuture(new ReconciliationException(exitResult.result(), reconciliationError));
+                    }
+
+                    Throwable exitError = Util.maybeUnwrapCompletionException(exitResult.cause());
+                    LOGGER.errorCr(reconciliation, "Gatekeeper exit plugins failed", exitError);
+
+                    if (exitError instanceof ReconciliationException e) {
+                        if (reconciliationError == null) {
+                            StatusUtils.replaceReadyWithNotReady(e.getStatus(), e.getCause());
+                            return Future.failedFuture(e);
+                        } else {
+                            return Future.failedFuture(new ReconciliationException(e.getStatus(), reconciliationError));
+                        }
+                    } else {
+                        return Future.failedFuture(exitError);
+                    }
                 });
     }
 }

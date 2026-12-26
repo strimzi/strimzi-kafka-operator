@@ -282,18 +282,46 @@ public class KafkaAssemblyOperatorGatekeeperTest {
     }
 
     @Test
-    public void testExitFailuresKeepComputedStatuses() {
-        GatekeeperPluginFactory.initializeForTests(List.of(new RejectingPlugin(false, true, false)));
+    public void testNodePoolExitFailureUpdatesStatusesAndFailsReconciliation() {
+        // The exit runs in reverse order => the mutating plugin runs once before and once after the failing plugin
+        GatekeeperPluginFactory.initializeForTests(List.of(new MutatingPlugin(), new StatusBreakingPlugin(true), new MutatingPlugin()));
 
-        Future<KafkaStatus> result = operator.createOrUpdate(RECONCILIATION, KAFKA);
+        KafkaStatus status = failedStatus(operator.createOrUpdate(RECONCILIATION, KAFKA));
 
-        assertThat(result.succeeded(), is(true));
-        assertThat(result.result().getObservedGeneration(), is(5L));
+        assertThat(order, contains("entry", "entry", "exit:pool-a", "exit:pool-a", "update:pool-a", "exit:pool-b", "exit:pool-b", "update:pool-b", "exit", "exit"));
+        assertThat(status.getConditions().get(status.getConditions().size() - 1).getType(), is("NotReady"));
+        assertThat(status.getConditions().get(status.getConditions().size() - 1).getMessage(), is("broken plugin"));
 
         for (KafkaNodePool pool : updatedNodePools(2)) {
-            assertThat(pool.getStatus().getNodeIds().size(), is(1));
-            assertThat(pool.getStatus().getObservedGeneration(), is(3L));
+            assertThat(pool.getStatus().getNodeIds().size(), is(3)); // The changes from the failed plugin are dropped
+            assertThat(pool.getStatus().getObservedGeneration(), is(1919L)); // The changes from the other plugin are kept
         }
+    }
+
+    @Test
+    public void testKafkaExitFailureFailsReconciliationAndKeepsChangesFromOtherPlugins() {
+        GatekeeperPluginFactory.initializeForTests(List.of(new StatusBreakingPlugin(false), new MutatingPlugin()));
+
+        KafkaStatus status = failedStatus(operator.createOrUpdate(RECONCILIATION, KAFKA));
+
+        assertThat(status.getClusterId(), is("my-cluster-id")); // The changes from the failed plugin are dropped
+        assertThat(status.getObservedGeneration(), is(1874L)); // The changes from the other plugin are kept
+        assertThat(status.getOperatorLastSuccessfulVersion(), is(KafkaAssemblyOperator.OPERATOR_VERSION)); // The operator itself succeeded
+        assertThat(status.getConditions().stream().filter(condition -> "Ready".equals(condition.getType())).toList(), is(empty()));
+        assertThat(status.getConditions().get(status.getConditions().size() - 1).getType(), is("NotReady"));
+        assertThat(status.getConditions().get(status.getConditions().size() - 1).getMessage(), is("broken plugin"));
+    }
+
+    @Test
+    public void testExitFailureDoesNotHideReconciliationFailure() {
+        GatekeeperPluginFactory.initializeForTests(List.of(new RejectingPlugin(false, true, false), new MutatingPlugin()));
+        operator.failure = new RuntimeException("reconciliation failed");
+
+        KafkaStatus status = failedStatus(operator.createOrUpdate(RECONCILIATION, KAFKA));
+
+        assertThat(status.getObservedGeneration(), is(1874L));
+        assertThat(status.getConditions().size(), is(1));
+        assertThat(status.getConditions().get(0).getMessage(), is("reconciliation failed"));
     }
 
     @Test
@@ -382,6 +410,31 @@ public class KafkaAssemblyOperatorGatekeeperTest {
         public CompletionStage<Void> kafkaDeletion(GatekeeperKafkaDeletionContext context, String namespace, String name) {
             order.add("deletion:" + namespace + "/" + name);
             return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    /**
+     * Modifies the status it received and fails in the exit phase of the node pools or of the Kafka resource
+     */
+    private record StatusBreakingPlugin(boolean nodePools) implements GatekeeperKafkaMutatingPlugin {
+        @Override
+        public CompletionStage<KafkaNodePoolStatus> kafkaNodePoolExit(GatekeeperKafkaExitContext context, Kafka kafka, KafkaNodePool kafkaNodePool, KafkaNodePoolStatus status) {
+            if (nodePools) {
+                status.setNodeIds(List.of());
+                throw new IllegalStateException("broken plugin");
+            }
+
+            return CompletableFuture.completedFuture(status);
+        }
+
+        @Override
+        public CompletionStage<KafkaStatus> kafkaExit(GatekeeperKafkaExitContext context, Kafka kafka, List<KafkaNodePool> kafkaNodePools, KafkaStatus status) {
+            if (!nodePools) {
+                status.setClusterId("broken");
+                return CompletableFuture.failedFuture(new IllegalStateException("broken plugin"));
+            }
+
+            return CompletableFuture.completedFuture(status);
         }
     }
 
