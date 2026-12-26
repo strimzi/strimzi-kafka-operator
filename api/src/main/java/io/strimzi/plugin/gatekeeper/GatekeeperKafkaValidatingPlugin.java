@@ -15,8 +15,9 @@ import java.util.concurrent.CompletionStage;
 
 /**
  * Validating Gatekeeper plugin for the {@link Kafka} operand and its {@link KafkaNodePool} resources. The entry method
- * is invoked at the start of a Kafka reconciliation and the exit methods after it completes. Validating plugins do not
- * mutate the resources; they can reject the reconciliation by completing the returned stage exceptionally.
+ * is invoked at the start of a Kafka reconciliation. The exit method for the {@code Kafka} resource is invoked after the
+ * reconciliation completes, the exit method for the node pools when their statuses are being updated. Validating plugins
+ * do not mutate the resources; they can reject the reconciliation by completing the returned stage exceptionally.
  * <p>
  * All methods have default no-op implementations, so a plugin only needs to override the methods it is interested in.
  */
@@ -35,7 +36,9 @@ public interface GatekeeperKafkaValidatingPlugin extends GatekeeperPlugin {
     }
 
     /**
-     * Invoked after a Kafka reconciliation completes, once for each KafkaNodePool. The default implementation does
+     * Invoked once for each KafkaNodePool when its status is being updated. This happens during the Kafka reconciliation,
+     * before the Kafka Pods are created or rolled. It is not invoked when the reconciliation fails before the status of the
+     * KafkaNodePool is updated. The default implementation does
      * nothing.
      *
      * @param context                   Context for the exit phase of the validating Kafka plugin
