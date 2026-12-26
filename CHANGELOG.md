@@ -2,6 +2,7 @@
 
 ## 1.5.0
 
+* Add support for Kafka 4.4.1
 * Better sanitize the configuration options passed by users before they make it into the properties files (for example, new line characters in configuration keys and values)
 
 ### Major changes, deprecations, and removals

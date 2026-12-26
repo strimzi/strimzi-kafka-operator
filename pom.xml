@@ -39,6 +39,14 @@
         </developer>
     </developers>
 
+    <repositories>
+        <repository>
+            <!-- Remove when Kafka 4.4.1 RC1 is replaced by the final release. -->
+            <id>apache-staging</id>
+            <url>https://repository.apache.org/content/groups/staging/</url>
+        </repository>
+    </repositories>
+
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
@@ -86,7 +94,7 @@
         <jackson3-dataformat.version>3.3.1</jackson3-dataformat.version>
         <vertx.version>5.2.5</vertx.version>
         <vertx-junit5.version>5.2.5</vertx-junit5.version>
-        <kafka.version>4.4.0</kafka.version>
+        <kafka.version>4.4.1</kafka.version>
         <yammer-metrics.version>2.2.0</yammer-metrics.version>
         <slf4j.version>2.0.17</slf4j.version>
         <log4j.version>2.25.5</log4j.version>

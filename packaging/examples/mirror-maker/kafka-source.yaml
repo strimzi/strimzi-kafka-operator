@@ -24,7 +24,7 @@ metadata:
   name: cluster-a
 spec:
   kafka:
-    version: 4.4.0
+    version: 4.4.1
     metadataVersion: 4.4-IV2
     listeners:
       - name: plain
