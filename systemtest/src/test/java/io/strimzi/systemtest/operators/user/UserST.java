@@ -131,7 +131,7 @@ class UserST extends AbstractST {
 
         final Condition condition = CrdClients.kafkaUserClient().inNamespace(Environment.TEST_SUITE_NAMESPACE).withName(userWithLongName).get().getStatus().getConditions().get(0);
         assertThat(condition.getMessage(), containsString("only up to 64 characters"));
-        assertThat(condition.getReason(), CoreMatchers.is("ExecutionException"));
+        assertThat(condition.getReason(), CoreMatchers.is("InvalidResourceException"));
     }
 
     @TestDoc(
