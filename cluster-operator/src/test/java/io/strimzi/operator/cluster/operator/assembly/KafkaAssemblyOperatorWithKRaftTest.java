@@ -2124,6 +2124,116 @@ public class KafkaAssemblyOperatorWithKRaftTest {
                 })));
     }
 
+    /**
+     * Tests that a role removed from a node pool stays in the node pool status until the pods are rolled
+     *
+     * @param context   Test context
+     */
+    @Test
+    public void testRemovedRoleStaysInNodePoolStatusUntilPodsAreRolled(VertxTestContext context)  {
+        KafkaNodePool controllers = new KafkaNodePoolBuilder(CONTROLLERS)
+                .withNewStatus()
+                    .withNodeIds(0, 1, 2)
+                    .withRoles(ProcessRoles.CONTROLLER, ProcessRoles.BROKER)
+                .endStatus()
+                .build();
+
+        List<KafkaPool> pools = NodePoolUtils.createKafkaPools(Reconciliation.DUMMY_RECONCILIATION, KAFKA, List.of(controllers, BROKERS), Map.of(), KafkaVersionTestUtils.DEFAULT_KRAFT_VERSION_CHANGE, SHARED_ENV_PROVIDER);
+        KafkaCluster kafkaCluster = KafkaCluster.fromCrd(Reconciliation.DUMMY_RECONCILIATION, KAFKA, pools, VERSIONS, KafkaVersionTestUtils.DEFAULT_KRAFT_VERSION_CHANGE, null, SHARED_ENV_PROVIDER, KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
+
+        ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+
+        CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.getAsync(eq(NAMESPACE), eq("controllers"))).thenReturn(CompletableFuture.completedFuture(controllers));
+        when(mockKafkaNodePoolOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+        MockKafkaReconciler kr = new MockKafkaReconciler(
+                new Reconciliation("test-trigger", Kafka.RESOURCE_KIND, NAMESPACE, CLUSTER_NAME),
+                vertx,
+                CONFIG,
+                supplier,
+                new PlatformFeaturesAvailability(false, KUBERNETES_VERSION),
+                KAFKA,
+                List.of(controllers, BROKERS),
+                kafkaCluster,
+                CLUSTER_CA,
+                CLIENTS_CA);
+
+        Checkpoint async = context.checkpoint();
+        kr.updateNodePoolStatuses(new KafkaStatus())
+                .onComplete(context.succeeding(v -> context.verify(() -> {
+                    // Before the pods are rolled, the status keeps the removed broker role
+                    ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
+                    verify(mockKafkaNodePoolOps, times(2)).updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture());
+                    assertThat(kafkaNodePoolStatusCaptor.getAllValues().get(0).getMetadata().getName(), is("controllers"));
+                    assertThat(kafkaNodePoolStatusCaptor.getAllValues().get(0).getStatus().getRoles(), is(List.of(ProcessRoles.CONTROLLER, ProcessRoles.BROKER)));
+                    assertThat(kafkaNodePoolStatusCaptor.getAllValues().get(1).getMetadata().getName(), is("brokers"));
+                    assertThat(kafkaNodePoolStatusCaptor.getAllValues().get(1).getStatus().getRoles(), is(List.of(ProcessRoles.BROKER)));
+                })))
+                .compose(v -> kr.removeOldRolesFromNodePoolStatuses())
+                .onComplete(context.succeeding(v -> context.verify(() -> {
+                    // After the pods are rolled, only the status of the changed node pool is updated
+                    ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
+                    verify(mockKafkaNodePoolOps, times(3)).updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture());
+                    assertThat(kafkaNodePoolStatusCaptor.getAllValues().get(2).getMetadata().getName(), is("controllers"));
+                    assertThat(kafkaNodePoolStatusCaptor.getAllValues().get(2).getStatus().getRoles(), is(List.of(ProcessRoles.CONTROLLER)));
+
+                    async.flag();
+                })));
+    }
+
+    /**
+     * Tests that a role added to a node pool is in the node pool status before the pods are rolled
+     *
+     * @param context   Test context
+     */
+    @Test
+    public void testAddedRoleIsInNodePoolStatusBeforePodsAreRolled(VertxTestContext context)  {
+        KafkaNodePool controllers = new KafkaNodePoolBuilder(CONTROLLERS)
+                .editSpec()
+                    .withRoles(ProcessRoles.CONTROLLER, ProcessRoles.BROKER)
+                .endSpec()
+                .withNewStatus()
+                    .withNodeIds(0, 1, 2)
+                    .withRoles(ProcessRoles.CONTROLLER)
+                .endStatus()
+                .build();
+
+        List<KafkaPool> pools = NodePoolUtils.createKafkaPools(Reconciliation.DUMMY_RECONCILIATION, KAFKA, List.of(controllers, BROKERS), Map.of(), KafkaVersionTestUtils.DEFAULT_KRAFT_VERSION_CHANGE, SHARED_ENV_PROVIDER);
+        KafkaCluster kafkaCluster = KafkaCluster.fromCrd(Reconciliation.DUMMY_RECONCILIATION, KAFKA, pools, VERSIONS, KafkaVersionTestUtils.DEFAULT_KRAFT_VERSION_CHANGE, null, SHARED_ENV_PROVIDER, KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
+
+        ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+
+        CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+
+        MockKafkaReconciler kr = new MockKafkaReconciler(
+                new Reconciliation("test-trigger", Kafka.RESOURCE_KIND, NAMESPACE, CLUSTER_NAME),
+                vertx,
+                CONFIG,
+                supplier,
+                new PlatformFeaturesAvailability(false, KUBERNETES_VERSION),
+                KAFKA,
+                List.of(controllers, BROKERS),
+                kafkaCluster,
+                CLUSTER_CA,
+                CLIENTS_CA);
+
+        Checkpoint async = context.checkpoint();
+        kr.updateNodePoolStatuses(new KafkaStatus())
+                .compose(v -> kr.removeOldRolesFromNodePoolStatuses())
+                .onComplete(context.succeeding(v -> context.verify(() -> {
+                    // The status gets the new role at once and is not updated again after the pods are rolled
+                    ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
+                    verify(mockKafkaNodePoolOps, times(2)).updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture());
+                    assertThat(kafkaNodePoolStatusCaptor.getAllValues().get(0).getMetadata().getName(), is("controllers"));
+                    assertThat(kafkaNodePoolStatusCaptor.getAllValues().get(0).getStatus().getRoles(), is(List.of(ProcessRoles.CONTROLLER, ProcessRoles.BROKER)));
+                    verify(mockKafkaNodePoolOps, never()).getAsync(any(), any());
+
+                    async.flag();
+                })));
+    }
+
     // Internal utility methods
     private Pod podFromPodSet(StrimziPodSet podSet, String name) {
         return PodSetUtils.podSetToPods(podSet).stream().filter(p -> name.equals(p.getMetadata().getName())).findFirst().orElse(null);
