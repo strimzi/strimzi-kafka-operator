@@ -96,7 +96,8 @@ public class GatekeeperReconciliationUtils {
      * Runs the exit phase. When the reconciliation already failed, the returned Future always fails with the original error.
      * When the reconciliation succeeded, but some of the exit plugins failed, the reconciliation fails as well and the
      * {@code Ready} condition is replaced with the error from the plugin. In both cases, the changes done to the status by
-     * the plugins that did not fail are kept.
+     * the plugins that did not fail are kept. If the exit phase fails with an unexpected error which does not provide any
+     * status, the status computed by the reconciliation is used instead.
      *
      * @param reconciliation        Reconciliation marker
      * @param resource              The custom resource passed to the exit phase
@@ -128,15 +129,20 @@ public class GatekeeperReconciliationUtils {
                     Throwable exitError = Util.maybeUnwrapCompletionException(exitResult.cause());
                     LOGGER.errorCr(reconciliation, "Gatekeeper exit plugins failed", exitError);
 
+                    // The plugin failures are reported with the status from the plugins that did not fail. For any other
+                    // (unexpected) error, the status computed before the exit phase is used.
+                    Status failedStatus = status;
+                    Throwable failure = exitError;
                     if (exitError instanceof ReconciliationException e) {
-                        if (reconciliationError == null) {
-                            StatusUtils.replaceReadyWithNotReady(e.getStatus(), e.getCause());
-                            return Future.failedFuture(e);
-                        } else {
-                            return Future.failedFuture(new ReconciliationException(e.getStatus(), reconciliationError));
-                        }
+                        failedStatus = e.getStatus();
+                        failure = e.getCause();
+                    }
+
+                    if (reconciliationError == null) {
+                        StatusUtils.replaceReadyWithNotReady(failedStatus, failure);
+                        return Future.failedFuture(new ReconciliationException(failedStatus, failure));
                     } else {
-                        return Future.failedFuture(exitError);
+                        return Future.failedFuture(new ReconciliationException(failedStatus, reconciliationError));
                     }
                 });
     }
