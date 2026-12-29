@@ -8,6 +8,7 @@ import io.fabric8.certmanager.api.model.v1.Certificate;
 import io.fabric8.certmanager.api.model.v1.CertificateBuilder;
 import io.fabric8.certmanager.api.model.v1.CertificateList;
 import io.fabric8.kubernetes.api.model.LabelSelector;
+import io.fabric8.kubernetes.api.model.LabelSelectorBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
@@ -17,10 +18,13 @@ import io.skodjob.annotations.Step;
 import io.skodjob.annotations.SuiteDoc;
 import io.skodjob.annotations.TestDoc;
 import io.skodjob.kubetest4j.resources.KubeResourceManager;
+import io.strimzi.api.ResourceLabels;
 import io.strimzi.api.kafka.model.common.CertificateManagerType;
 import io.strimzi.api.kafka.model.kafka.KafkaBuilder;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.api.kafka.model.kafka.certmanager.IssuerKind;
+import io.strimzi.api.kafka.model.kafka.cruisecontrol.CruiseControlResources;
+import io.strimzi.api.kafka.model.kafka.exporter.KafkaExporterResources;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.ca.Ca;
 import io.strimzi.systemtest.AbstractST;
@@ -159,6 +163,10 @@ public class CertManagerST extends AbstractST {
                             .endCaCertRef()
                         .endCertManager()
                     .endClusterCa()
+                    .withNewCruiseControl()
+                    .endCruiseControl()
+                    .withNewKafkaExporter()
+                    .endKafkaExporter()
                 .endSpec()
                 .build()
         );
@@ -273,6 +281,11 @@ public class CertManagerST extends AbstractST {
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector());
         final Map<String, String> eoPodSnapshot = PodUtils.podSnapshot(
                 testStorage.getNamespaceName(), testStorage.getEoSelector());
+        waitForOperandCertsFromCertManager(testStorage.getNamespaceName(), testStorage.getClusterName(), certManagerCaCertSubjectDn);
+        final LabelSelector ccSelector = componentSelector(CruiseControlResources.componentName(testStorage.getClusterName()));
+        final LabelSelector keSelector = componentSelector(KafkaExporterResources.componentName(testStorage.getClusterName()));
+        final Map<String, String> ccPodSnapshot = PodUtils.podSnapshot(testStorage.getNamespaceName(), ccSelector);
+        final Map<String, String> kePodSnapshot = PodUtils.podSnapshot(testStorage.getNamespaceName(), keSelector);
 
         LOGGER.info("Updating clusterCa validityDays to 334 to trigger cert-manager cert re-issuance");
 
@@ -298,6 +311,9 @@ public class CertManagerST extends AbstractST {
         LOGGER.info("Waiting for entity operator pod to roll after validityDays change");
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getEoSelector(), 1, eoPodSnapshot);
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(testStorage.getNamespaceName(), ccSelector, 1, ccPodSnapshot);
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(testStorage.getNamespaceName(), keSelector, 1, kePodSnapshot);
+        waitForOperandCertsFromCertManager(testStorage.getNamespaceName(), testStorage.getClusterName(), certManagerCaCertSubjectDn);
 
         final String brokerCertAfterRenewal = KubeResourceManager.get().kubeClient().getClient().secrets()
             .inNamespace(testStorage.getNamespaceName())
@@ -377,9 +393,16 @@ public class CertManagerST extends AbstractST {
         );
 
         KubeResourceManager.get().createResourceWithWait(
-                KafkaTemplates.kafka(testStorage.getNamespaceName(), testStorage.getClusterName(), 3).build()
-        );
-
+                KafkaTemplates.kafka(testStorage.getNamespaceName(), testStorage.getClusterName(), 3)
+                        .editSpec()
+                                .withNewCruiseControl()
+                                .endCruiseControl()
+                                .withNewKafkaExporter()
+                                .endKafkaExporter()
+                        .endSpec()
+                        .build()
+        );   
+        
         LOGGER.info("Kafka cluster {}/{} is ready with default Strimzi-managed CA",
                 testStorage.getNamespaceName(), testStorage.getClusterName());
 
@@ -396,6 +419,10 @@ public class CertManagerST extends AbstractST {
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector());
         Map<String, String> eoPodSnapshot = PodUtils.podSnapshot(
                 testStorage.getNamespaceName(), testStorage.getEoSelector());
+        final LabelSelector ccSelector = componentSelector(CruiseControlResources.componentName(testStorage.getClusterName()));
+        final LabelSelector keSelector = componentSelector(KafkaExporterResources.componentName(testStorage.getClusterName()));
+        final Map<String, String> ccPodSnapshot = PodUtils.podSnapshot(testStorage.getNamespaceName(), ccSelector);
+        final Map<String, String> kePodSnapshot = PodUtils.podSnapshot(testStorage.getNamespaceName(), keSelector);
 
         LOGGER.info("Editing Kafka CR to switch cluster CA from Strimzi-managed to cert-manager");
 
@@ -436,6 +463,10 @@ public class CertManagerST extends AbstractST {
                 testStorage.getNamespaceName(), testStorage.getBrokerSelector(), 3, brokerPodsSnapshot);
         RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(
                 testStorage.getNamespaceName(), testStorage.getEoSelector(), 1, eoPodSnapshot);
+
+        waitForOperandCertsFromCertManager(testStorage.getNamespaceName(), testStorage.getClusterName(), certManagerCaCertSubjectDn);
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(testStorage.getNamespaceName(), ccSelector, 1, ccPodSnapshot);
+        RollingUpdateUtils.waitTillComponentHasRolledAndPodsReady(testStorage.getNamespaceName(), keSelector, 1, kePodSnapshot);
 
         // Wait for CO cert to be re-issued with the new cert-manager CA
         final String coCertSecretName = KafkaResources.clusterOperatorCertsSecretName(testStorage.getClusterName());
@@ -1374,6 +1405,32 @@ public class CertManagerST extends AbstractST {
         } catch (Exception e) {
             throw new RuntimeException("Failed to read CA certificate subject DN", e);
         }
+    }
+
+    private static LabelSelector componentSelector(String componentName) {
+        return new LabelSelectorBuilder()
+                .addToMatchLabels(ResourceLabels.STRIMZI_NAME_LABEL, componentName)
+                .build();
+    }
+
+    private static void waitForOperandCertsFromCertManager(String namespace, String clusterName, String issuerDn) {
+        Map.of(
+                CruiseControlResources.secretName(clusterName), "cruise-control.crt",
+                KafkaExporterResources.secretName(clusterName), "kafka-exporter.crt"
+        ).forEach((secretName, certKey) -> TestUtils.waitFor(secretName + " to be issued by cert-manager",
+                TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.GLOBAL_TIMEOUT,
+                () -> {
+                    Secret secret = KubeResourceManager.get().kubeClient().getClient().secrets()
+                            .inNamespace(namespace).withName(secretName).get();
+                    Secret cmSecret = KubeResourceManager.get().kubeClient().getClient().secrets()
+                            .inNamespace(namespace).withName(secretName + "-cm").get();
+                    if (secret == null || cmSecret == null) {
+                        return false;
+                    }
+                    X509Certificate cert = SecretUtils.getCertificateFromSecret(secret, certKey);
+                    return cert.getIssuerX500Principal().getName().equals(issuerDn)
+                            && cert.equals(SecretUtils.getCertificateFromSecret(cmSecret, "tls.crt"));
+                }));
     }
 
     @BeforeAll
