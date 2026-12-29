@@ -142,7 +142,7 @@ public class CruiseControlApiImpl implements CruiseControlApi {
                 });
     }
 
-    private CompletableFuture<GoalViolationInfo> parseGoalViolations(Reconciliation reconciliation, CruiseControlStateResponse response) {
+    private CompletionStage<GoalViolationInfo> parseGoalViolations(Reconciliation reconciliation, CruiseControlStateResponse response) {
         if (response == null || response.getJson() == null) {
             return CompletableFuture.completedFuture(null);
         }

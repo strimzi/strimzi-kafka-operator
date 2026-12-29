@@ -76,6 +76,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -138,7 +139,7 @@ public class ConnectorMockTest {
         return host + "##" + connectorName;
     }
 
-    private CompletableFuture<Map<String, Object>> kafkaConnectApiStatusMock(String host, String connectorName)   {
+    private CompletionStage<Map<String, Object>> kafkaConnectApiStatusMock(String host, String connectorName)   {
         ConnectorStatus connectorStatus = connectors.get(key(host, connectorName));
         Map<String, Object> statusNode = new HashMap<>();
         statusNode.put("name", connectorName);
