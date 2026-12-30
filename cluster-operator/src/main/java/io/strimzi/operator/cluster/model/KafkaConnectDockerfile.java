@@ -22,6 +22,7 @@ import java.io.StringWriter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * This class is used to generate the Dockerfile used by Kafka Connect Build. It takes the API definition with the
@@ -32,11 +33,14 @@ public class KafkaConnectDockerfile {
     private static final String BASE_PLUGIN_PATH = "/opt/kafka/plugins/";
     private static final String ARTIFACTS_PATH = "/tmp/artifacts/";
     private static final String DOWNLOAD_STAGE = "downloadArtifacts";
+    private static final String DEFAULT_MAVEN_IMAGE = "quay.io/strimzi/maven-builder:latest";
+
+    // Maven group and artifact IDs (same rules as used by Maven itself)
+    private static final Pattern MAVEN_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+$");
+    // Maven version cannot contain path separators or whitespace as it is used in paths and URLs
+    private static final Pattern MAVEN_VERSION_PATTERN = Pattern.compile("^[^/\\\\\\s]+$");
 
     private final String dockerfile;
-
-    private static final String DEFAULT_MAVEN_IMAGE = "quay.io/strimzi/maven-builder:latest";
-    private final String mavenBuilder;
 
     private static Cmd run(String cmd, String... args) {
         return new Cmd(new StringBuilder(), cmd, args);
@@ -63,6 +67,7 @@ public class KafkaConnectDockerfile {
             if (Objects.requireNonNull(str).isEmpty()) {
                 throw new IllegalArgumentException();
             }
+            checkNoLineBreaks(str);
             if (doneFirst) {
                 stringBuilder.append(' ');
             }
@@ -112,7 +117,7 @@ public class KafkaConnectDockerfile {
     public KafkaConnectDockerfile(String fromImage,
                                   Build connectBuild,
                                   SharedEnvironmentProvider sharedEnvironmentProvider) {
-        this.mavenBuilder = System.getenv().getOrDefault(ClusterOperatorConfig.STRIMZI_DEFAULT_MAVEN_BUILDER, DEFAULT_MAVEN_IMAGE);
+        String mavenBuilder = System.getenv().getOrDefault(ClusterOperatorConfig.STRIMZI_DEFAULT_MAVEN_BUILDER, DEFAULT_MAVEN_IMAGE);
         StringWriter stringWriter = new StringWriter();
         PrintWriter writer = new PrintWriter(stringWriter);
 
@@ -121,7 +126,7 @@ public class KafkaConnectDockerfile {
                 .filter(plugin -> !plugin.getArtifacts().isEmpty())
                 .toList();
         if (!plugins.isEmpty()) {
-            from(writer, mavenBuilder + " AS " + DOWNLOAD_STAGE);
+            from(writer, checkNoLineBreaks(mavenBuilder) + " AS " + DOWNLOAD_STAGE);
             proxy(writer, sharedEnvironmentProvider);
             connectorPlugins(writer, plugins);
         }
@@ -172,7 +177,7 @@ public class KafkaConnectDockerfile {
      * @param fromImage     Base image which should be used
      */
     private void from(PrintWriter writer, String fromImage) {
-        writer.println("FROM " + fromImage);
+        writer.println("FROM " + checkNoLineBreaks(fromImage));
         writer.println();
     }
 
@@ -243,22 +248,46 @@ public class KafkaConnectDockerfile {
         }
     }
 
-    private void checkUrlIsPresent(DownloadableArtifact art) {
+    private static void checkUrlIsPresent(DownloadableArtifact art) {
         if (art.getUrl() == null || art.getUrl().isEmpty()) {
             throw new InvalidConfigurationException("`" + art.getType() + "` artifact is missing a URL.");
         }
     }
 
-    private void checkGavIsPresent(MavenArtifact art) {
+    private static void checkGavIsValid(MavenArtifact art) {
         if (art.getGroup() == null || art.getGroup().isEmpty()) {
             throw new InvalidConfigurationException("`" + art.getType() + "` artifact is missing a group ID.");
+        } else if (!MAVEN_ID_PATTERN.matcher(art.getGroup()).matches()) {
+            throw new InvalidConfigurationException("`" + art.getType() + "` artifact has an invalid group ID. It can contain only letters, digits, '_', '-', and '.'.");
         }
+
         if (art.getArtifact() == null || art.getArtifact().isEmpty()) {
             throw new InvalidConfigurationException("`" + art.getType() + "` artifact is missing an artifact ID.");
+        } else if (!MAVEN_ID_PATTERN.matcher(art.getArtifact()).matches()) {
+            throw new InvalidConfigurationException("`" + art.getType() + "` artifact has an invalid artifact ID. It can contain only letters, digits, '_', '-', and '.'.");
         }
+
         if (art.getVersion() == null || art.getVersion().isEmpty()) {
             throw new InvalidConfigurationException("`" + art.getType() + "` artifact is missing a version number.");
+        } else if (!MAVEN_VERSION_PATTERN.matcher(art.getVersion()).matches()) {
+            throw new InvalidConfigurationException("`" + art.getType() + "` artifact has an invalid version number. It cannot contain '/', '\\', or whitespace.");
         }
+    }
+
+    private static void checkFileNameIsValid(OtherArtifact art) {
+        if (art.getFileName() != null
+                && (art.getFileName().isEmpty() || art.getFileName().contains("/") || ".".equals(art.getFileName()) || "..".equals(art.getFileName()))) {
+            throw new InvalidConfigurationException("`" + art.getType() + "` artifact has an invalid file name. It cannot be empty, '.', or '..', and cannot contain '/'.");
+        }
+    }
+
+    private static String checkNoLineBreaks(String value)  {
+        if (value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+            throw new InvalidConfigurationException("Kafka Connect Build configuration contains a value with a line break: "
+                    + value.replace("\r", "\\r").replace("\n", "\\n"));
+        }
+
+        return value;
     }
 
     private Cmd downloadArtifact(String artifactDir, String artifactPath, DownloadableArtifact artifact)  {
@@ -295,6 +324,7 @@ public class KafkaConnectDockerfile {
      */
     private void addOtherArtifact(PrintWriter writer, String connectorPath, OtherArtifact other) {
         checkUrlIsPresent(other);
+        checkFileNameIsValid(other);
         String artifactHash = Util.hashStub(other.getUrl());
         String artifactDir = connectorPath + "/" + artifactHash;
         String fileName = other.getFileName() != null ? other.getFileName() : artifactHash;
@@ -394,7 +424,7 @@ public class KafkaConnectDockerfile {
      * @param mvn               The maven artifact
      */
     private void addMavenArtifact(PrintWriter writer, String connectorName, MavenArtifact mvn) {
-        checkGavIsPresent(mvn);
+        checkGavIsValid(mvn);
         String repo = mvn.getRepository() == null ? MavenArtifact.DEFAULT_REPOSITORY : maybeAppendSlash(mvn.getRepository());
         String artifactHash = Util.hashStub(mvn.getGroup() + "/" + mvn.getArtifact() + "/" + mvn.getVersion());
         String artifactDir = connectorName + "/" + artifactHash;
