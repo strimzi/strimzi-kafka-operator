@@ -23,6 +23,7 @@ import io.strimzi.operator.cluster.ResourceUtils;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlClientProvider;
 import io.strimzi.operator.common.cruisecontrol.GoalViolationInfo;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlConfigurationParameters;
@@ -400,15 +401,12 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
 
         AtomicReference<Secret> usedApiSecret = new AtomicReference<>();
         AtomicBoolean usedApiAuthEnabled = new AtomicBoolean(true);
-        KafkaAutoRebalanceImbalanceDetector detector = new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
-            @Override
-            protected CruiseControlApi cruiseControlClientProvider(Secret ccSecret, Secret ccApiSecret,
-                                                                   boolean apiAuthEnabled, boolean apiSslEnabled) {
-                usedApiSecret.set(ccApiSecret);
-                usedApiAuthEnabled.set(apiAuthEnabled);
-                return mockApi;
-            }
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> {
+            usedApiSecret.set(ccApiSecret);
+            usedApiAuthEnabled.set(apiAuthEnabled);
+            return mockApi;
         };
+        KafkaAutoRebalanceImbalanceDetector detector = new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier, cruiseControlClientProvider);
 
         GoalViolationInfo result = detector.checkForGoalViolations().toCompletableFuture().join();
 
@@ -428,15 +426,12 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
     }
 
     private KafkaAutoRebalanceImbalanceDetector capturingDetector(Kafka kafka, CruiseControlApi api, AtomicReference<Secret> usedCcSecret, AtomicBoolean usedApiSslEnabled) {
-        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
-            @Override
-            protected CruiseControlApi cruiseControlClientProvider(Secret ccSecret, Secret ccApiSecret,
-                                                                   boolean apiAuthEnabled, boolean apiSslEnabled) {
-                usedCcSecret.set(ccSecret);
-                usedApiSslEnabled.set(apiSslEnabled);
-                return api;
-            }
-
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> {
+            usedCcSecret.set(ccSecret);
+            usedApiSslEnabled.set(apiSslEnabled);
+            return api;
+        };
+        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier, cruiseControlClientProvider) {
             @Override
             protected String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return "localhost";
@@ -464,13 +459,8 @@ public class KafkaAutoRebalanceImbalanceDetectorTest {
     }
 
     private KafkaAutoRebalanceImbalanceDetector detectorWithApi(Kafka kafka, CruiseControlApi api) {
-        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier) {
-            @Override
-            protected CruiseControlApi cruiseControlClientProvider(Secret ccSecret, Secret ccApiSecret,
-                                                                   boolean apiAuthEnabled, boolean apiSslEnabled) {
-                return api;
-            }
-
+        CruiseControlClientProvider cruiseControlClientProvider = (idleTimeout, ccSecret, ccApiSecret, apiAuthEnabled, apiSslEnabled) -> api;
+        return new KafkaAutoRebalanceImbalanceDetector(RECONCILIATION, kafka, supplier, cruiseControlClientProvider) {
             @Override
             protected String cruiseControlHost(String clusterName, String clusterNamespace) {
                 return "localhost";
