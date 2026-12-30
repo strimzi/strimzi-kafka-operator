@@ -30,6 +30,7 @@ import io.strimzi.operator.common.ca.CaConfig;
 import io.strimzi.operator.common.ca.CertificateUtils;
 import io.strimzi.operator.common.ca.InternalCa;
 import io.strimzi.operator.common.model.InvalidResourceException;
+import io.strimzi.operator.common.model.JaasConfigWriter;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.PasswordGenerator;
 import io.strimzi.operator.user.model.acl.SimpleAclRule;
@@ -508,7 +509,10 @@ public class KafkaUserModel {
      * @return The JAAS configuration string.
      */
     public static String getSaslJsonConfig(String username, String password) {
-        return "org.apache.kafka.common.security.scram.ScramLoginModule required username=\"" + username + "\" password=\"" + password + "\";";
+        return new JaasConfigWriter("org.apache.kafka.common.security.scram.ScramLoginModule")
+                .option("username", username)
+                .option("password", password)
+                .toString();
     }
 
     /**

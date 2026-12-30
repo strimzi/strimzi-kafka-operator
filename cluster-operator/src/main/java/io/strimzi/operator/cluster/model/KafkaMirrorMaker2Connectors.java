@@ -23,6 +23,7 @@ import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2MirrorSpec;
 import io.strimzi.api.kafka.model.mirrormaker2.KafkaMirrorMaker2TargetClusterSpec;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterConfig;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.model.JaasConfigWriter;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.common.config.SaslConfigs;
 import org.apache.kafka.common.config.SslConfigs;
@@ -202,16 +203,18 @@ public class KafkaMirrorMaker2Connectors {
                 securityProtocol = cluster.getTls() != null ? "SASL_SSL" : "SASL_PLAINTEXT";
                 config.put(configPrefix + SaslConfigs.SASL_MECHANISM, "PLAIN");
                 config.put(configPrefix + SaslConfigs.SASL_JAAS_CONFIG,
-                        AuthenticationUtils.jaasConfig("org.apache.kafka.common.security.plain.PlainLoginModule",
-                                Map.of("username", plainAuthentication.getUsername(),
-                                        "password", formatPasswordTemplate(plainAuthentication.getPasswordSecret(), reconciliation.namespace()))));
+                        new JaasConfigWriter("org.apache.kafka.common.security.plain.PlainLoginModule")
+                                .option("username", plainAuthentication.getUsername())
+                                .option("password", formatPasswordTemplate(plainAuthentication.getPasswordSecret(), reconciliation.namespace()))
+                                .toString());
             } else if (cluster.getAuthentication() instanceof KafkaClientAuthenticationScram scramAuthentication) {
                 securityProtocol = cluster.getTls() != null ? "SASL_SSL" : "SASL_PLAINTEXT";
                 config.put(configPrefix + SaslConfigs.SASL_MECHANISM, scramAuthentication instanceof KafkaClientAuthenticationScramSha256 ? "SCRAM-SHA-256" : "SCRAM-SHA-512");
                 config.put(configPrefix + SaslConfigs.SASL_JAAS_CONFIG,
-                        AuthenticationUtils.jaasConfig("org.apache.kafka.common.security.scram.ScramLoginModule",
-                                Map.of("username", scramAuthentication.getUsername(),
-                                        "password", formatPasswordTemplate(scramAuthentication.getPasswordSecret(), reconciliation.namespace()))));
+                        new JaasConfigWriter("org.apache.kafka.common.security.scram.ScramLoginModule")
+                                .option("username", scramAuthentication.getUsername())
+                                .option("password", formatPasswordTemplate(scramAuthentication.getPasswordSecret(), reconciliation.namespace()))
+                                .toString());
             } else if (cluster.getAuthentication() instanceof KafkaClientAuthenticationCustom customAuth) { // Configure custom authentication
                 if (customAuth.isSasl()) {
                     // If this authentication uses SASL, we need to update the security protocol to combine the SASL

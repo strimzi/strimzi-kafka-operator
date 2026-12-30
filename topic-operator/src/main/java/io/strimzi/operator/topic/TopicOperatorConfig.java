@@ -8,6 +8,7 @@ import io.strimzi.operator.common.InvalidConfigurationException;
 import io.strimzi.operator.common.config.ConfigParameter;
 import io.strimzi.operator.common.config.ConfigParameterParser;
 import io.strimzi.operator.common.featuregates.FeatureGates;
+import io.strimzi.operator.common.model.JaasConfigWriter;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.cruisecontrol.CruiseControlApiProperties;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -533,9 +534,15 @@ public class TopicOperatorConfig {
 
         if ("plain".equals(saslMechanism())) {
             saslMechanism = "PLAIN";
-            jaasConfig = "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"" + saslUsername() + "\" password=\"" + saslPassword() + "\";";
+            jaasConfig = new JaasConfigWriter("org.apache.kafka.common.security.plain.PlainLoginModule")
+                    .option("username", saslUsername())
+                    .option("password", saslPassword())
+                    .toString();
         } else if ("scram-sha-256".equals(saslMechanism()) || "scram-sha-512".equals(saslMechanism())) {
-            jaasConfig = "org.apache.kafka.common.security.scram.ScramLoginModule required username=\"" + saslUsername() + "\" password=\"" + saslPassword() + "\";";
+            jaasConfig = new JaasConfigWriter("org.apache.kafka.common.security.scram.ScramLoginModule")
+                    .option("username", saslUsername())
+                    .option("password", saslPassword())
+                    .toString();
 
             if ("scram-sha-256".equals(saslMechanism())) {
                 saslMechanism = "SCRAM-SHA-256";

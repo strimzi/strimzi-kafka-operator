@@ -4,6 +4,7 @@
  */
 package io.strimzi.operator.common.auth;
 
+import io.strimzi.operator.common.model.JaasConfigWriter;
 import org.apache.kafka.common.config.SaslConfigs;
 
 import java.util.HashMap;
@@ -35,8 +36,9 @@ public class ProjectedServiceAccountAuthIdentity implements AuthIdentity {
 
         config.put(SaslConfigs.SASL_MECHANISM, "OAUTHBEARER");
         config.put(SaslConfigs.SASL_LOGIN_CALLBACK_HANDLER_CLASS, "io.strimzi.kafka.oauth.client.JaasClientOauthLoginCallbackHandler");
-        config.put(SaslConfigs.SASL_JAAS_CONFIG, "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required " +
-                "oauth.access.token.location=\"" + serviceAccountTokenPath + "\";");
+        config.put(SaslConfigs.SASL_JAAS_CONFIG, new JaasConfigWriter("org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule")
+                .option("oauth.access.token.location", serviceAccountTokenPath)
+                .toString());
 
         return config;
     }

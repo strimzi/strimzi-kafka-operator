@@ -21,6 +21,7 @@ import io.strimzi.operator.cluster.model.metrics.MetricsModel;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterConfig;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterModel;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.model.JaasConfigWriter;
 import io.strimzi.operator.common.model.PropertiesWriter;
 
 import java.util.ArrayList;
@@ -167,18 +168,24 @@ public class KafkaConnectConfigurationBuilder {
             } else { // otherwise SASL is going to be used for authentication
                 securityProtocol = securityProtocol.equals("SSL") ? "SASL_SSL" : "SASL_PLAINTEXT";
                 String saslMechanism = null;
-                StringBuilder jaasConfig = new StringBuilder();
+                String jaasConfig = null;
 
                 if (authentication instanceof KafkaClientAuthenticationPlain passwordAuth) {
                     saslMechanism = "PLAIN";
-                    jaasConfig.append("org.apache.kafka.common.security.plain.PlainLoginModule required username=\"" + passwordAuth.getUsername() + "\" password=\"" + formatPasswordTemplate(passwordAuth.getPasswordSecret()) + "\";");
+                    jaasConfig = new JaasConfigWriter("org.apache.kafka.common.security.plain.PlainLoginModule")
+                            .option("username", passwordAuth.getUsername())
+                            .option("password", formatPasswordTemplate(passwordAuth.getPasswordSecret()))
+                            .toString();
                 } else if (authentication instanceof KafkaClientAuthenticationScram scramAuth) {
                     if (scramAuth.getType().equals(KafkaClientAuthenticationScramSha256.TYPE_SCRAM_SHA_256)) {
                         saslMechanism = "SCRAM-SHA-256";
                     } else if (scramAuth.getType().equals(KafkaClientAuthenticationScramSha512.TYPE_SCRAM_SHA_512)) {
                         saslMechanism = "SCRAM-SHA-512";
                     }
-                    jaasConfig.append("org.apache.kafka.common.security.scram.ScramLoginModule required username=\"" + scramAuth.getUsername() + "\" password=\"" + formatPasswordTemplate(scramAuth.getPasswordSecret()) + "\";");
+                    jaasConfig = new JaasConfigWriter("org.apache.kafka.common.security.scram.ScramLoginModule")
+                            .option("username", scramAuth.getUsername())
+                            .option("password", formatPasswordTemplate(scramAuth.getPasswordSecret()))
+                            .toString();
                 }
 
                 writer.option("sasl.mechanism", saslMechanism);

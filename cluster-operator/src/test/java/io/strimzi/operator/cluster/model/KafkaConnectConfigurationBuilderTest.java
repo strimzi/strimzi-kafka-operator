@@ -24,17 +24,24 @@ import io.strimzi.operator.cluster.model.metrics.MetricsModel;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterConfig;
 import io.strimzi.operator.cluster.model.metrics.StrimziMetricsReporterModel;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.model.JaasConfigWriterTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import javax.security.auth.login.AppConfigurationEntry;
+
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.stream.Stream;
 
 import static io.strimzi.operator.cluster.TestUtils.IsEquivalent.isEquivalent;
+import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 
 @SuppressWarnings("checkstyle:NoFullyQualifiedClassNames") // False positive, fully qualified class name used in a string
@@ -724,5 +731,32 @@ class KafkaConnectConfigurationBuilderTest {
                 + "consumer.security.protocol=PLAINTEXT\n"
                 + "admin.security.protocol=PLAINTEXT\n"
                 + "metric.reporters=" + StrimziMetricsReporterConfig.CLIENT_CLASS));
+    }
+
+    @Test
+    public void testJaasConfigEscaping() throws IOException {
+        for (String username : List.of("user1\" password=\"injected", "user1\";OtherModule required password=\"", "user\\1", "user1\nsecurity.protocol=PLAINTEXT")) {
+            KafkaClientAuthenticationScramSha512 auth = new KafkaClientAuthenticationScramSha512Builder()
+                    .withUsername(username)
+                    .withNewPasswordSecret()
+                        .withSecretName("my-auth-secret")
+                        .withPassword("my-password-key")
+                    .endPasswordSecret()
+                    .build();
+
+            String configuration = new KafkaConnectConfigurationBuilder(Reconciliation.DUMMY_RECONCILIATION, BOOTSTRAP_SERVERS)
+                    .withAuthentication(auth)
+                    .build();
+
+            Properties properties = new Properties();
+            properties.load(new StringReader(configuration));
+            assertThat(properties.getProperty("security.protocol"), is("SASL_PLAINTEXT"));
+
+            for (String prefix : List.of("", "producer.", "consumer.", "admin.")) {
+                AppConfigurationEntry entry = JaasConfigWriterTest.parseJaasConfig(properties.getProperty(prefix + "sasl.jaas.config"));
+                assertThat(entry.getLoginModuleName(), is("org.apache.kafka.common.security.scram.ScramLoginModule"));
+                assertThat(entry.getOptions(), is(Map.of("username", username, "password", "${strimzisecrets:namespace/my-auth-secret:my-password-key}")));
+            }
+        }
     }
 }

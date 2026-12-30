@@ -6,8 +6,11 @@ package io.strimzi.operator.topic;
 
 import io.strimzi.operator.common.InvalidConfigurationException;
 import io.strimzi.operator.common.featuregates.FeatureGates;
+import io.strimzi.operator.common.model.JaasConfigWriterTest;
 import io.strimzi.test.ReadWriteUtils;
 import org.junit.jupiter.api.Test;
+
+import javax.security.auth.login.AppConfigurationEntry;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -403,5 +406,24 @@ class ConfigTest {
         var thrown = assertThrows(IllegalArgumentException.class,
             () -> TopicOperatorUtil.createCruiseControlClient(config));
         assertEquals("File not found: /sd4sa6/fds6f7sfs", thrown.getMessage());
+    }
+
+    @Test
+    void shouldEscapeSaslCredentials() {
+        // given
+        var config = TopicOperatorConfig.buildFromMap(Map.of(
+                TopicOperatorConfig.BOOTSTRAP_SERVERS.key(), "my-kafka:9092",
+                TopicOperatorConfig.WATCHED_NAMESPACE.key(), NAMESPACE,
+                TopicOperatorConfig.SECURITY_PROTOCOL.key(), "SASL_PLAINTEXT",
+                TopicOperatorConfig.SASL_ENABLED.key(), "true",
+                TopicOperatorConfig.SASL_MECHANISM.key(), "scram-sha-512",
+                TopicOperatorConfig.SASL_USERNAME.key(), "foo\\bar",
+                TopicOperatorConfig.SASL_PASSWORD.key(), "pa55\"word\" username=\"injected"
+        ));
+
+        // then
+        AppConfigurationEntry entry = JaasConfigWriterTest.parseJaasConfig(config.adminClientConfig().get("sasl.jaas.config").toString());
+        assertEquals("org.apache.kafka.common.security.scram.ScramLoginModule", entry.getLoginModuleName());
+        assertEquals(Map.of("username", "foo\\bar", "password", "pa55\"word\" username=\"injected"), entry.getOptions());
     }
 }
