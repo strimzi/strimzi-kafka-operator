@@ -11,6 +11,7 @@ import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
 import io.strimzi.api.kafka.model.common.JvmOptions;
 import io.strimzi.api.kafka.model.common.SystemProperty;
+import io.strimzi.operator.common.model.InvalidResourceException;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -448,6 +449,77 @@ class JvmOptionUtilsTest {
             .withValue("-Dprop1=foo -Dprop2=bar")
             .build();
         assertThat(envVars, equalTo(List.of(expectedJavaOpts, expectedSystemProperties)));
+    }
+
+    @Test
+    void testInvalidSystemPropertiesAreRejected() {
+        for (SystemProperty property : List.of(
+                systemProperty("prop1", "foo -javaagent:/tmp/agent.jar"),
+                systemProperty("prop1", "foo\tbar"),
+                systemProperty("prop1", "foo\nbar"),
+                systemProperty("prop1 -javaagent:/tmp/agent.jar", "foo"),
+                systemProperty("prop1=foo", "bar"),
+                systemProperty("", "foo"),
+                systemProperty(null, "foo"))) {
+            var jvmOptions = new JvmOptions();
+            jvmOptions.setJavaSystemProperties(List.of(systemProperty("prop0", "valid"), property));
+
+            // All the methods adding system properties should reject it
+            assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.jvmSystemProperties(new ArrayList<>(), jvmOptions));
+            assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.javaOptions(new ArrayList<>(), jvmOptions));
+        }
+
+        // Check the error message
+        var jvmOptions = new JvmOptions();
+        jvmOptions.setJavaSystemProperties(List.of(systemProperty("prop1", "foo -javaagent:/tmp/agent.jar")));
+        InvalidResourceException e = assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.jvmSystemProperties(new ArrayList<>(), jvmOptions));
+        assertThat(e.getMessage(), is("The value of the Java system property prop1 is not valid. It cannot contain whitespace."));
+    }
+
+    @Test
+    void testValidSystemPropertiesAreAccepted() {
+        var envVars = new ArrayList<EnvVar>();
+        var jvmOptions = new JvmOptions();
+        jvmOptions.setJavaSystemProperties(List.of(
+                systemProperty("my.prop-1_x", "foo=bar,baz:/path/*;'\"$x"),
+                systemProperty("prop2", "")));
+
+        JvmOptionUtils.jvmSystemProperties(envVars, jvmOptions);
+
+        assertThat(envVars, equalTo(List.of(new EnvVarBuilder()
+                .withName(AbstractModel.ENV_VAR_STRIMZI_JAVA_SYSTEM_PROPERTIES)
+                .withValue("-Dmy.prop-1_x=foo=bar,baz:/path/*;'\"$x -Dprop2=")
+                .build())));
+    }
+
+    @Test
+    void testInvalidXxOptionsAreRejected() {
+        for (Map<String, String> xx : List.of(
+                Map.of("OnOutOfMemoryError", "kill -9 %p"),
+                Map.of("MaxGCPauseMillis", "20\n-javaagent:/tmp/agent.jar"),
+                Map.of("MaxGCPauseMillis=20 -javaagent:/tmp/agent.jar", "true"),
+                Map.of("+UseG1GC", "true"),
+                Map.of("", "true"))) {
+            JvmOptions jvmOptions = jvmOptions(null, null, xx);
+
+            assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.jvmPerformanceOptions(new ArrayList<>(), jvmOptions));
+            assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.javaOptions(new ArrayList<>(), jvmOptions));
+        }
+
+        // The heap related -XX options are validated as well
+        for (String heapOption : List.of("InitialRAMPercentage", "MaxRAMPercentage")) {
+            JvmOptions jvmOptions = jvmOptions(null, null, Map.of(heapOption, "20 -javaagent:/tmp/agent.jar"));
+
+            assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.heapOptions(new ArrayList<>(), 50, 0L, jvmOptions, null));
+            assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.javaOptions(new ArrayList<>(), jvmOptions));
+        }
+
+        // Check the error messages
+        InvalidResourceException e = assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.jvmPerformanceOptions(new ArrayList<>(), jvmOptions(null, null, Map.of("OnOutOfMemoryError", "kill -9 %p"))));
+        assertThat(e.getMessage(), is("The value of the -XX JVM option OnOutOfMemoryError is not valid. It cannot contain whitespace."));
+
+        e = assertThrows(InvalidResourceException.class, () -> JvmOptionUtils.jvmPerformanceOptions(new ArrayList<>(), jvmOptions(null, null, Map.of("+UseG1GC", "true"))));
+        assertThat(e.getMessage(), is("The -XX JVM option name +UseG1GC is not valid. It can contain only letters, digits, and '_'."));
     }
 
     /**

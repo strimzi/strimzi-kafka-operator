@@ -795,6 +795,8 @@ jvmOptions:
       value: ssl
 ----
 
+The values of `-XX` options and Java system properties cannot contain whitespace.
+
 For more information about the `jvmOptions`, see the xref:type-JvmOptions-reference[`JvmOptions` schema reference].
 
 [id='con-common-configuration-garbage-collection-{context}']
