@@ -265,6 +265,27 @@ public class BrokersInUseCheckTest {
     }
 
     @Test
+    public void testBlockedVolumesWithNodeWhichDoesNotReportTheVolume() {
+        Admin admin = mock(Admin.class);
+        AdminClientProvider mock = mock(AdminClientProvider.class);
+        when(mock.createAdminClient(anyString(), any(), any())).thenReturn(admin);
+
+        // Node 0 was already restarted without volume 1, so it reports only volume 0. Node 1 still holds a partition replica on volume 1
+        mockLogDirs(admin, Map.of(
+                0, Map.of(logDir(0, 0), new LogDirDescription(null, Map.of())),
+                1, Map.of(logDir(0, 1), new LogDirDescription(null, Map.of()),
+                        logDir(1, 1), new LogDirDescription(null, Map.of(new TopicPartition("my-topic", 0), new ReplicaInfo(1000L, 0L, false))))));
+
+        BrokersInUseCheck operations = new BrokersInUseCheck();
+        BrokersInUseCheck.BlockedVolumes nodesInUse = operations.blockedVolumes(RECONCILIATION, DUMMY_IDENTITY, mock, Map.of(0, Set.of(1), 1, Set.of(1)))
+                .toCompletableFuture()
+                .join();
+
+        assertThat(nodesInUse.withReplicas(), is(Map.of(1, Set.of(1))));
+        assertThat(nodesInUse.unknown(), is(Map.of()));
+    }
+
+    @Test
     public void testBlockedVolumesWithOfflineLogDir() {
         Admin admin = mock(Admin.class);
         AdminClientProvider mock = mock(AdminClientProvider.class);
