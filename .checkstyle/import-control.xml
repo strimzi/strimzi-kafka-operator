@@ -29,9 +29,11 @@ We also control imports only in production classes and not in tests. This is con
 
         <!-- Common libraries and Java classes -->
         <allow pkg="java" />
-        <allow pkg="com.fasterxml.jackson" />
+        <allow pkg="com.fasterxml.jackson.annotation" />
+        <allow pkg="tools.jackson" />
         <allow pkg="io.fabric8.zjsonpatch" />
         <allow pkg="io.fabric8.kubernetes.api.model" />
+        <allow pkg="io.fabric8.certmanager.api.model" />
         <allow class="io.fabric8.kubernetes.client.utils.Serialization" />
         <allow class="io.fabric8.kubernetes.client.CustomResource" />
 
@@ -55,10 +57,12 @@ We also control imports only in production classes and not in tests. This is con
         <allow pkg="java" />
         <allow pkg="org.apache.kafka" />
         <allow pkg="org.apache.logging.log4j" />
-        <allow pkg="com.fasterxml.jackson" />
+        <allow pkg="com.fasterxml.jackson.annotation" />
+        <allow pkg="tools.jackson" />
         <allow pkg="io.fabric8.zjsonpatch" />
         <allow pkg="io.fabric8.openshift.api.model" />
         <allow pkg="io.fabric8.kubernetes.api.model" />
+        <allow pkg="io.fabric8.certmanager.api.model" />
         <allow pkg="io.vertx.core.json" />
         <allow pkg="com.fathzer.soft.javaluator" />
         <allow class="edu.umd.cs.findbugs.annotations.SuppressFBWarnings" />
@@ -98,6 +102,7 @@ We also control imports only in production classes and not in tests. This is con
         <allow pkg="io.strimzi.api.kafka" />
         <allow pkg="io.strimzi.certs" />
         <allow pkg="io.strimzi.operator.common.model" />
+        <allow pkg="io.strimzi.operator.user.ca" />
         <allow pkg="io.strimzi.operator.user.model" />
         <allow pkg="io.strimzi.operator.common.ca" />
         <allow class="io.strimzi.operator.common.Annotations" />

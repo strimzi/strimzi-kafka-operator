@@ -13,8 +13,12 @@ import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.strimzi.api.kafka.model.kafka.Kafka;
 import io.strimzi.api.kafka.model.kafka.KafkaBuilder;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
+import io.strimzi.api.kafka.model.kafka.KafkaStatus;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityAuthenticationBuilder;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityAuthenticationType;
+import io.strimzi.api.kafka.model.kafka.cruisecontrol.CruiseControlResources;
+import io.strimzi.api.kafka.model.kafka.exporter.KafkaExporterResources;
+import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListenerBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
 import io.strimzi.api.kafka.model.podset.StrimziPodSet;
@@ -23,9 +27,14 @@ import io.strimzi.certs.CertAndKey;
 import io.strimzi.certs.CertIssuer;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.KafkaVersionTestUtils;
+import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
 import io.strimzi.operator.cluster.ResourceUtils;
 import io.strimzi.operator.cluster.auth.RequestedServiceAccountAuthIdentity;
-import io.strimzi.operator.cluster.model.AbstractModel;
+import io.strimzi.operator.cluster.model.CruiseControl;
+import io.strimzi.operator.cluster.model.EntityOperator;
+import io.strimzi.operator.cluster.model.ExtraMetrics;
+import io.strimzi.operator.cluster.model.KafkaCluster;
+import io.strimzi.operator.cluster.model.KafkaExporter;
 import io.strimzi.operator.cluster.model.NodeRef;
 import io.strimzi.operator.cluster.model.PodSetUtils;
 import io.strimzi.operator.cluster.model.RestartReason;
@@ -50,9 +59,13 @@ import io.strimzi.operator.common.ca.CaConfig;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.PasswordGenerator;
 import io.strimzi.operator.common.operator.resource.kubernetes.SecretOperator;
+import io.strimzi.platform.KubernetesVersion;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
 import java.nio.charset.StandardCharsets;
@@ -67,6 +80,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.instanceOf;
@@ -153,7 +167,7 @@ public class CaReconcilerTest {
                 .thenAnswer(i -> CompletableFuture.completedFuture(null));
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa);
-        mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         assertThat("Kafka restart reasons", mockCaReconciler.kafkaRestartReasons, aMapWithSize(6));
         mockCaReconciler.kafkaRestartReasons.forEach((podName, restartReasons) -> {
@@ -161,7 +175,13 @@ public class CaReconcilerTest {
             assertThat("Restart reasons for pod " + podName, restartReasons.contains(RestartReason.CLUSTER_CA_CERT_KEY_REPLACED), is(true));
         });
 
-        assertThat("Deployment restart reasons", mockCaReconciler.deploymentRestartReasons, aMapWithSize(3));
+        // Verify that mutating one pod's restart reasons does not leak into other pods' restart reasons
+        RestartReasons firstPodReasons = mockCaReconciler.kafkaRestartReasons.values().iterator().next();
+        firstPodReasons.add(RestartReason.POD_STUCK);
+        long countWithPodStuck = mockCaReconciler.kafkaRestartReasons.values().stream().filter(r -> r.contains(RestartReason.POD_STUCK)).count();
+        assertThat("Mutating one pod's restart reasons must not affect other pods", countWithPodStuck, is(1L));
+
+        assertThat("Deployment restart reasons", mockCaReconciler.deploymentRestartReasons, aMapWithSize(4));
         mockCaReconciler.deploymentRestartReasons.forEach((deploymentName, restartReason) ->
                 assertThat("Deployment restart reason for " + deploymentName, restartReason, is(RestartReason.CLUSTER_CA_CERT_KEY_REPLACED.getDefaultNote())));
 
@@ -193,7 +213,7 @@ public class CaReconcilerTest {
                 .thenAnswer(i -> CompletableFuture.completedFuture(null));
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa);
-        mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         assertThat(mockCaReconciler.capturedCoIdentity.trustSet(), is(instanceOf(PemTrustSet.class)));
         assertThat(mockCaReconciler.capturedCoIdentity.authIdentity(), is(instanceOf(PemAuthIdentity.class)));
@@ -211,10 +231,10 @@ public class CaReconcilerTest {
                 .thenAnswer(i -> CompletableFuture.completedFuture(null));
 
         KafkaClusterSecurityContext securityContext = new KafkaClusterSecurityContext(new TlsEncryptionConfiguration(),
-                AuthenticationConfiguration.fromCrd(NAMESPACE, NAME, new ClusterSecurityAuthenticationBuilder().withType(ClusterSecurityAuthenticationType.SERVICE_ACCOUNT).build()));
+                AuthenticationConfiguration.fromCrd(NAMESPACE, NAME, new ClusterSecurityAuthenticationBuilder().withType(ClusterSecurityAuthenticationType.SERVICE_ACCOUNT).build(), null));
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa, securityContext);
-        mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         assertThat(mockCaReconciler.capturedCoIdentity.trustSet(), is(instanceOf(PemTrustSet.class)));
         assertThat(mockCaReconciler.capturedCoIdentity.authIdentity(), is(instanceOf(RequestedServiceAccountAuthIdentity.class)));
@@ -236,7 +256,7 @@ public class CaReconcilerTest {
         KafkaClusterSecurityContext securityContext = new KafkaClusterSecurityContext(new NoneEncryptionConfiguration(), new NoneAuthenticationConfiguration());
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa, securityContext);
-        mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         assertThat(mockCaReconciler.capturedCoIdentity.trustSet(), is(nullValue()));
         assertThat(mockCaReconciler.capturedCoIdentity.authIdentity(), is(nullValue()));
@@ -262,7 +282,7 @@ public class CaReconcilerTest {
                 .thenAnswer(i -> CompletableFuture.completedFuture(null));
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa);
-        mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         assertThat("Kafka restart reasons", mockCaReconciler.kafkaRestartReasons, aMapWithSize(6));
         mockCaReconciler.kafkaRestartReasons.forEach((podName, restartReasons) -> {
@@ -274,7 +294,7 @@ public class CaReconcilerTest {
             }
         });
 
-        assertThat("Deployment restart reasons", mockCaReconciler.deploymentRestartReasons, aMapWithSize(3));
+        assertThat("Deployment restart reasons", mockCaReconciler.deploymentRestartReasons, aMapWithSize(4));
         mockCaReconciler.deploymentRestartReasons.forEach((deploymentName, restartReason) ->
                 assertThat("Deployment restart reason for " + deploymentName, restartReason, is(RestartReason.CLUSTER_CA_CERT_KEY_REPLACED.getDefaultNote())));
 
@@ -307,7 +327,7 @@ public class CaReconcilerTest {
                         brokerPodWithCaGenerations("my-cluster-brokers-2", 0, 0)));
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa);
-        CaReconciler.CaReconciliationResult result = mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        CaReconciler.CaReconciliationResult result = mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         assertThat("Kafka restart reasons", mockCaReconciler.kafkaRestartReasons, anEmptyMap());
         assertThat("Deployment restart reasons", mockCaReconciler.deploymentRestartReasons, anEmptyMap());
@@ -332,7 +352,7 @@ public class CaReconcilerTest {
                         brokerPodWithCaGenerations("my-cluster-brokers-2", 0, 0)));
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa);
-        mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         assertThat("Kafka restart reasons", mockCaReconciler.kafkaRestartReasons, anEmptyMap());
         assertThat("Deployment restart reasons", mockCaReconciler.deploymentRestartReasons, anEmptyMap());
@@ -354,7 +374,7 @@ public class CaReconcilerTest {
                         brokerPodWithCaGenerations("my-cluster-brokers-2", 0, 0)));
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa);
-        mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         assertThat("Kafka restart reasons", mockCaReconciler.kafkaRestartReasons, anEmptyMap());
         assertThat("Deployment restart reasons", mockCaReconciler.deploymentRestartReasons, anEmptyMap());
@@ -384,7 +404,7 @@ public class CaReconcilerTest {
                 brokerPods);
 
         MockCaReconciler mockCaReconciler = new MockCaReconciler(supplier, clusterCa, clientsCa);
-        mockCaReconciler.reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        mockCaReconciler.reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         // Its old key generation is ignored, so nothing is rolled
         assertThat("Kafka restart reasons", mockCaReconciler.kafkaRestartReasons, anEmptyMap());
@@ -392,7 +412,7 @@ public class CaReconcilerTest {
 
         // Its old cert generation is ignored too, so the old cert counts as unused
         verify(clusterCa).maybeDeleteOldCerts();
-        verify(supplier.secretOperations).reconcile(any(), eq(NAMESPACE), eq(AbstractModel.clusterCaCertSecretName(NAME)), any());
+        verify(supplier.secretOperations).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clusterCaCertificateSecretName(NAME)), any());
     }
 
     @Test
@@ -409,7 +429,7 @@ public class CaReconcilerTest {
                         brokerPodWithCaGenerations("my-cluster-brokers-1", 1, 0),
                         brokerPodWithCaGenerations("my-cluster-brokers-2", 1, 0)));
 
-        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         ArgumentCaptor<Secret> trustBundle = ArgumentCaptor.forClass(Secret.class);
         verify(supplier.secretOperations).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.trustBundleSecretName(NAME)), trustBundle.capture());
@@ -435,9 +455,9 @@ public class CaReconcilerTest {
                         brokerPodWithCaGenerations("my-cluster-brokers-1", 1, 0),
                         brokerPodWithCaGenerations("my-cluster-brokers-2", 1, 0)));
 
-        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
-        verify(clusterCa).maybeCopyOrGenerateClientCert(any(), eq("cluster-operator"), isNull(), anyBoolean());
+        verify(clusterCa).maybeCopyOrGenerateClientCert(any(), eq(KafkaResources.clusterOperatorCertsSecretName(NAME)), eq("cluster-operator"), isNull(), anyBoolean(), any());
 
         ArgumentCaptor<Secret> coSecret = ArgumentCaptor.forClass(Secret.class);
         verify(supplier.secretOperations).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clusterOperatorCertsSecretName(NAME)), coSecret.capture());
@@ -473,10 +493,10 @@ public class CaReconcilerTest {
                         brokerPodWithCaGenerations("my-cluster-brokers-1", 2, 0),
                         brokerPodWithCaGenerations("my-cluster-brokers-2", 2, 0)));
 
-        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
         ArgumentCaptor<CertAndKey> oldCertAndKey = ArgumentCaptor.forClass(CertAndKey.class);
-        verify(clusterCa).maybeCopyOrGenerateClientCert(any(), eq("cluster-operator"), oldCertAndKey.capture(), anyBoolean());
+        verify(clusterCa).maybeCopyOrGenerateClientCert(any(), eq(KafkaResources.clusterOperatorCertsSecretName(NAME)), eq("cluster-operator"), oldCertAndKey.capture(), anyBoolean(), any());
 
         assertThat(oldCertAndKey.getValue().certAsBase64String(), is(Util.encodeToBase64("old-cert")));
         assertThat(oldCertAndKey.getValue().keyAsBase64String(), is(Util.encodeToBase64("old-key")));
@@ -516,9 +536,9 @@ public class CaReconcilerTest {
         when(supplier.strimziPodSetOperator.batchReconcile(any(), eq(NAMESPACE), any(), any(Labels.class)))
                 .thenAnswer(i -> CompletableFuture.completedFuture(null));
 
-        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), new KafkaStatus()).toCompletableFuture().join();
 
-        verify(clusterCa, never()).maybeCopyOrGenerateClientCert(any(), any(), any(), anyBoolean());
+        verify(clusterCa, never()).maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any());
         verify(supplier.secretOperations, never()).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clusterOperatorCertsSecretName(NAME)), any());
     }
 
@@ -538,16 +558,19 @@ public class CaReconcilerTest {
                         brokerPodWithCaGenerations("my-cluster-brokers-1", 1, 1),
                         brokerPodWithCaGenerations("my-cluster-brokers-2", 1, 1)));
 
-        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        KafkaStatus status = new KafkaStatus();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), status).toCompletableFuture().join();
 
         verify(clusterCa).maybeDeleteOldCerts();
 
         ArgumentCaptor<Secret> clusterCaCert = ArgumentCaptor.forClass(Secret.class);
-        verify(supplier.secretOperations).reconcile(any(), eq(NAMESPACE), eq(AbstractModel.clusterCaCertSecretName(NAME)), clusterCaCert.capture());
+        verify(supplier.secretOperations).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clusterCaCertificateSecretName(NAME)), clusterCaCert.capture());
 
         assertThat(clusterCaCert.getValue().getData(), aMapWithSize(1));
         assertThat(clusterCaCert.getValue().getData(), hasEntry(Ca.CA_CRT, CURRENT_CA_CRT));
         assertThat(clusterCaCert.getValue().getData(), not(hasKey(OLD_CA_CRT_ALIAS)));
+
+        assertThat(status.getConditions(), is(nullValue()));
 
         // Clients CA cert doesn't have old CA certs removed automatically
         verify(supplier.secretOperations, never()).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clientsCaCertificateSecretName(NAME)), any());
@@ -556,6 +579,7 @@ public class CaReconcilerTest {
     @Test
     public void testOldClusterCaCertsKeptWhileOldCertStillUsed() {
         Ca clusterCa = mockClusterCa(1, 0, false);
+        when(clusterCa.hasOldCerts()).thenReturn(true);
         Ca clientsCa = mockClientsCa(0);
         // One pod still presents a certificate signed by the previous Cluster CA cert
         List<Pod> brokerPods = List.of(
@@ -569,10 +593,90 @@ public class CaReconcilerTest {
                         controllerPodWithCaGenerations("my-cluster-controllers-5", 1, 0)),
                 brokerPods);
 
-        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        KafkaStatus status = new KafkaStatus();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), status).toCompletableFuture().join();
 
         verify(clusterCa, never()).maybeDeleteOldCerts();
-        verify(supplier.secretOperations, never()).reconcile(any(), eq(NAMESPACE), eq(AbstractModel.clusterCaCertSecretName(NAME)), any());
+        verify(supplier.secretOperations, never()).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clusterCaCertificateSecretName(NAME)), any());
+
+        assertThat(status.getConditions().size(), is(1));
+        assertThat(status.getConditions().get(0).getType(), is("Warning"));
+        assertThat(status.getConditions().get(0).getReason(), is("CaKeyReplacement"));
+        assertThat(status.getConditions().get(0).getMessage(), is("New Cluster CA key is trusted by all pods. Reissue all end-entity certificates with the new CA key to complete the replacement!"));
+    }
+
+    @Test
+    public void testOldClusterCaCertsKeptWhileBrokerSecretNotUpdated() {
+        Ca clusterCa = mockClusterCa(1, 0, false);
+        when(clusterCa.hasOldCerts()).thenReturn(true);
+        Ca clientsCa = mockClientsCa(0);
+
+        // One secret still contains a certificate signed by the previous Cluster CA cert
+        List<Secret> brokerSecrets = List.of(
+                createCertSecret("my-cluster-brokers-0", 1, KafkaCluster.COMPONENT_TYPE),
+                createCertSecret("my-cluster-brokers-1", 1, KafkaCluster.COMPONENT_TYPE),
+                createCertSecret("my-cluster-brokers-2", 0, KafkaCluster.COMPONENT_TYPE));
+
+        mockKubernetesState(brokerSecrets,
+                List.of(
+                        controllerPodWithCaGenerations("my-cluster-controllers-3", 1, 0),
+                        controllerPodWithCaGenerations("my-cluster-controllers-4", 1, 0),
+                        controllerPodWithCaGenerations("my-cluster-controllers-5", 1, 0)),
+                List.of(
+                        brokerPodWithCaGenerations("my-cluster-brokers-0", 1, 0),
+                        brokerPodWithCaGenerations("my-cluster-brokers-1", 1, 0),
+                        brokerPodWithCaGenerations("my-cluster-brokers-2", 1, 0)));
+
+        KafkaStatus status = new KafkaStatus();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), status).toCompletableFuture().join();
+
+        verify(clusterCa, never()).maybeDeleteOldCerts();
+        verify(supplier.secretOperations, never()).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clusterCaCertificateSecretName(NAME)), any());
+
+        assertThat(status.getConditions().size(), is(1));
+        assertThat(status.getConditions().get(0).getType(), is("Warning"));
+        assertThat(status.getConditions().get(0).getReason(), is("CaKeyReplacement"));
+        assertThat(status.getConditions().get(0).getMessage(), is("New Cluster CA key is trusted by all pods. Reissue all end-entity certificates with the new CA key to complete the replacement!"));
+    }
+
+    private static Stream<Arguments> componentCertSecretNames() {
+        return Stream.of(Arguments.of(CruiseControlResources.secretName(NAME), CruiseControl.COMPONENT_TYPE),
+                Arguments.of(KafkaResources.entityTopicOperatorSecretName(NAME), EntityOperator.COMPONENT_TYPE),
+                Arguments.of(KafkaResources.entityUserOperatorSecretName(NAME), EntityOperator.COMPONENT_TYPE),
+                Arguments.of(KafkaExporterResources.secretName(NAME), KafkaExporter.COMPONENT_TYPE),
+                Arguments.of(ExtraMetricsResources.secretName(NAME), ExtraMetrics.COMPONENT_TYPE));
+    }
+
+    @ParameterizedTest
+    @MethodSource("componentCertSecretNames")
+    public void testOldClusterCaCertsKeptWhileCertSecretNotUpdated(String secretName, String componentType) {
+        Ca clusterCa = mockClusterCa(1, 0, false);
+        when(clusterCa.hasOldCerts()).thenReturn(true);
+        Ca clientsCa = mockClientsCa(0);
+
+        // Component cert secret still contains a certificate signed by the previous Cluster CA cert
+        List<Secret> certSecret = List.of(createCertSecret(secretName, 0, componentType));
+
+        mockKubernetesState(certSecret,
+                List.of(
+                        controllerPodWithCaGenerations("my-cluster-controllers-3", 1, 0),
+                        controllerPodWithCaGenerations("my-cluster-controllers-4", 1, 0),
+                        controllerPodWithCaGenerations("my-cluster-controllers-5", 1, 0)),
+                List.of(
+                        brokerPodWithCaGenerations("my-cluster-brokers-0", 1, 0),
+                        brokerPodWithCaGenerations("my-cluster-brokers-1", 1, 0),
+                        brokerPodWithCaGenerations("my-cluster-brokers-2", 1, 0)));
+
+        KafkaStatus status = new KafkaStatus();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), status).toCompletableFuture().join();
+
+        verify(clusterCa, never()).maybeDeleteOldCerts();
+        verify(supplier.secretOperations, never()).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clusterCaCertificateSecretName(NAME)), any());
+
+        assertThat(status.getConditions().size(), is(1));
+        assertThat(status.getConditions().get(0).getType(), is("Warning"));
+        assertThat(status.getConditions().get(0).getReason(), is("CaKeyReplacement"));
+        assertThat(status.getConditions().get(0).getMessage(), is("New Cluster CA key is trusted by all pods. Reissue all end-entity certificates with the new CA key to complete the replacement!"));
     }
 
     @Test
@@ -583,10 +687,13 @@ public class CaReconcilerTest {
         // still no Pods, a new Kafka cluster is under creation
         mockKubernetesState(List.of(), List.of());
 
-        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC()).toCompletableFuture().join();
+        KafkaStatus status = new KafkaStatus();
+        new MockCaReconciler(supplier, clusterCa, clientsCa).reconcile(Clock.systemUTC(), status).toCompletableFuture().join();
 
         verify(clusterCa, never()).maybeDeleteOldCerts();
-        verify(supplier.secretOperations, never()).reconcile(any(), eq(NAMESPACE), eq(AbstractModel.clusterCaCertSecretName(NAME)), any());
+        verify(supplier.secretOperations, never()).reconcile(any(), eq(NAMESPACE), eq(KafkaResources.clusterCaCertificateSecretName(NAME)), any());
+
+        assertThat(status.getConditions(), is(nullValue()));
     }
 
     private static Ca mockClusterCa(int caCertGeneration, int caKeyGeneration, boolean keyReplaced) {
@@ -598,7 +705,7 @@ public class CaReconcilerTest {
         when(clusterCa.trustedCaCerts()).thenReturn(CLUSTER_CA_TRUSTED_CERTS);
         // The CA cert data as it is after any old certificates were deleted
         when(clusterCa.caCertData()).thenReturn(Map.of(Ca.CA_CRT, CURRENT_CA_CRT));
-        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), anyBoolean()))
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
                 .thenReturn(CompletableFuture.completedStage(new CertAndKey(
                         "new-key".getBytes(StandardCharsets.US_ASCII),
                         "new-cert".getBytes(StandardCharsets.US_ASCII),
@@ -615,12 +722,14 @@ public class CaReconcilerTest {
     }
 
     private void mockKubernetesState(List<Pod> controllerPods, List<Pod> brokerPods) {
-        mockKubernetesState(null, controllerPods, brokerPods);
+        mockKubernetesState(List.of(), controllerPods, brokerPods);
     }
 
     private void mockKubernetesState(Secret existingClusterOperatorSecret, List<Pod> controllerPods, List<Pod> brokerPods) {
-        List<Secret> secrets = existingClusterOperatorSecret == null ? List.of() : List.of(existingClusterOperatorSecret);
+        mockKubernetesState(List.of(existingClusterOperatorSecret), controllerPods, brokerPods);
+    }
 
+    private void mockKubernetesState(List<Secret> secrets, List<Pod> controllerPods, List<Pod> brokerPods) {
         SecretOperator secretOps = supplier.secretOperations;
         when(secretOps.listAsync(eq(NAMESPACE), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(secrets));
         when(secretOps.reconcile(any(), eq(NAMESPACE), any(), any(Secret.class))).thenReturn(CompletableFuture.completedFuture(null));
@@ -645,6 +754,7 @@ public class CaReconcilerTest {
         deps.put("my-cluster-entity-operator", deploymentWithName("my-cluster-entity-operator"));
         deps.put("my-cluster-cruise-control", deploymentWithName("my-cluster-cruise-control"));
         deps.put("my-cluster-kafka-exporter", deploymentWithName("my-cluster-kafka-exporter"));
+        deps.put("my-cluster-extra-metrics", deploymentWithName("my-cluster-extra-metrics"));
         DeploymentOperator depsOperator = supplier.deploymentOperations;
         when(depsOperator.getAsync(any(), any())).thenAnswer(i -> CompletableFuture.completedFuture(deps.get(i.getArgument(1, String.class))));
     }
@@ -652,7 +762,7 @@ public class CaReconcilerTest {
     static class MockCaReconciler extends CaReconciler {
         private final Ca clusterCa;
         private final Ca clientsCa;
-        private final Secret providedClusterCaCertSecret = caCertSecret(AbstractModel.clusterCaCertSecretName(NAME));
+        private final Secret providedClusterCaCertSecret = caCertSecret(KafkaResources.clusterCaCertificateSecretName(NAME));
         private final Secret providedClientsCaCertSecret = caCertSecret(KafkaResources.clientsCaCertificateSecretName(NAME));
 
         Map<String, RestartReasons> kafkaRestartReasons = new HashMap<>();
@@ -670,6 +780,8 @@ public class CaReconcilerTest {
                     supplier,
                     mock(CertIssuer.class),
                     mock(PasswordGenerator.class),
+
+                    new PlatformFeaturesAvailability(true, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
                     securityContext
             );
             this.clusterCa = clusterCa;
@@ -677,7 +789,7 @@ public class CaReconcilerTest {
         }
 
         @Override
-        CaProvider createCaProvider(Ca.CaRole caRole, CaConfig caConfig, Secret existingCaCertSecret, Secret existingCaKeySecret, Clock clock) {
+        CaProvider createCaProvider(Ca.CaRole caRole, CaConfig caConfig, Secret existingCaCertSecret, Secret coSecret, Secret existingCaKeySecret, Clock clock) {
             CaProviderResult result = caRole == Ca.CaRole.CLUSTER_CA
                     ? new CaProviderResult(clusterCa, providedClusterCaCertSecret)
                     : new CaProviderResult(clientsCa, providedClientsCaCertSecret);
@@ -757,6 +869,17 @@ public class CaReconcilerTest {
                     .withNamespace(NAMESPACE)
                 .endMetadata()
                 .withData(Map.of(Ca.CA_CRT, CURRENT_CA_CRT, OLD_CA_CRT_ALIAS, OLD_CA_CRT))
+                .build();
+    }
+
+    private static Secret createCertSecret(String name, int caCertGeneration, String componentType) {
+        return new SecretBuilder()
+                .withNewMetadata()
+                .withName(name)
+                .withNamespace(NAMESPACE)
+                .withLabels(Map.of(Labels.STRIMZI_COMPONENT_TYPE_LABEL, componentType))
+                .withAnnotations(Map.of(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION, String.valueOf(caCertGeneration)))
+                .endMetadata()
                 .build();
     }
 

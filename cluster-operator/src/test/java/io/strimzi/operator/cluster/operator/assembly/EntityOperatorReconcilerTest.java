@@ -19,11 +19,11 @@ import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.CruiseControlSpecBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListenerBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
+import io.strimzi.certs.CertAndKey;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.ClusterOperatorConfig.ClusterOperatorConfigBuilder;
 import io.strimzi.operator.cluster.KafkaVersionTestUtils;
 import io.strimzi.operator.cluster.ResourceUtils;
-import io.strimzi.operator.cluster.model.AbstractModel;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.cluster.operator.resource.kubernetes.ConfigMapOperator;
@@ -38,24 +38,23 @@ import io.strimzi.operator.common.InvalidConfigurationException;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.Util;
 import io.strimzi.operator.common.ca.Ca;
-import io.strimzi.operator.common.ca.CaConfig;
-import io.strimzi.operator.common.ca.InternalCa;
-import io.strimzi.operator.common.model.PasswordGenerator;
+import io.strimzi.operator.common.model.cruisecontrol.CruiseControlConfigurationParameters;
 import io.strimzi.operator.common.operator.MockCertIssuer;
 import io.strimzi.operator.common.operator.resource.kubernetes.SecretOperator;
-import io.vertx.junit5.Checkpoint;
-import io.vertx.junit5.VertxExtension;
-import io.vertx.junit5.VertxTestContext;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 
 import static io.strimzi.operator.common.model.cruisecontrol.CruiseControlApiProperties.TOPIC_OPERATOR_PASSWORD_KEY;
 import static io.strimzi.operator.common.model.cruisecontrol.CruiseControlApiProperties.TOPIC_OPERATOR_USERNAME;
@@ -66,14 +65,19 @@ import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasItems;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(VertxExtension.class)
+@Timeout(value = 30, unit = TimeUnit.SECONDS)
 public class EntityOperatorReconcilerTest {
     private static final String NAMESPACE = "namespace";
     private static final String NAME = "name";
@@ -93,18 +97,9 @@ public class EntityOperatorReconcilerTest {
                 .endKafka()
             .endSpec()
             .build();
-    private final static InternalCa CLUSTER_CA = new InternalCa(
-            Reconciliation.DUMMY_RECONCILIATION,
-            Ca.CaRole.CLUSTER_CA,
-            new MockCertIssuer(),
-            new PasswordGenerator(10, "a", "a"),
-            ResourceUtils.createInitialCaCertSecret(NAMESPACE, NAME, AbstractModel.clusterCaCertSecretName(NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
-            ResourceUtils.createInitialCaKeySecret(NAMESPACE, NAME, AbstractModel.clusterCaKeySecretName(NAME), MockCertIssuer.clusterCaKey()),
-            CaConfig.createDefault()
-    );
 
     @Test
-    public void reconcileWithToAndUo(VertxTestContext context) {
+    public void reconcileWithToAndUo() {
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
         DeploymentOperator mockDepOps = supplier.deploymentOperations;
         SecretOperator mockSecretOps = supplier.secretOperations;
@@ -150,6 +145,11 @@ public class EntityOperatorReconcilerTest {
         ArgumentCaptor<PodDisruptionBudget> pdbCaptor = ArgumentCaptor.forClass(PodDisruptionBudget.class);
         when(mockPodDisruptionBudgetOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityOperatorDeploymentName(NAME)), pdbCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
+        Ca clusterCa = mock(Ca.class);
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new CertAndKey(MockCertIssuer.serverKey().getBytes(StandardCharsets.UTF_8), MockCertIssuer.serverCert().getBytes(StandardCharsets.UTF_8))));
+        when(clusterCa.caCertGenerationAnnotation()).thenReturn(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
+
         Kafka kafka = new KafkaBuilder(KAFKA)
                 .editSpec()
                     .withNewEntityOperator()
@@ -166,52 +166,52 @@ public class EntityOperatorReconcilerTest {
                 ResourceUtils.dummyClusterOperatorConfig(),
                 supplier,
                 kafka,
-                CLUSTER_CA,
+                clusterCa,
                 KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
 
-        Checkpoint async = context.checkpoint();
-        rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.succeeding(v -> context.verify(() -> {
-                    assertThat(saCaptor.getAllValues().size(), is(1));
-                    assertThat(saCaptor.getValue(), is(notNullValue()));
+        rcnclr.reconcile(null, null, Clock.systemUTC())
+                .toCompletableFuture().join();
 
-                    assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(toSecretCaptor.getAllValues().get(0), is(notNullValue()));
-                    assertThat(uoSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(uoSecretCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(saCaptor.getAllValues().size(), is(1));
+        assertThat(saCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(netPolicyCaptor.getAllValues().size(), is(1));
-                    assertThat(netPolicyCaptor.getValue(), is(notNullValue()));
+        assertThat(toSecretCaptor.getAllValues().size(), is(1));
+        assertThat(toSecretCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(uoSecretCaptor.getAllValues().size(), is(1));
+        assertThat(uoSecretCaptor.getAllValues().get(0), is(notNullValue()));
 
-                    assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(operatorRoleCaptor.getValue(), is(notNullValue()));
+        assertThat(netPolicyCaptor.getAllValues().size(), is(1));
+        assertThat(netPolicyCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(toRoleBindingCaptor.getAllValues().get(0), is(notNullValue()));
-                    assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
+        assertThat(operatorRoleCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(toCmCaptor.getAllValues().size(), is(1));
-                    assertThat(toCmCaptor.getValue(), is(notNullValue()));
-                    assertThat(uoCmCaptor.getAllValues().size(), is(1));
-                    assertThat(uoCmCaptor.getValue(), is(notNullValue()));
+        assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(toRoleBindingCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(notNullValue()));
 
-                    assertThat(depCaptor.getAllValues().size(), is(1));
-                    assertThat(depCaptor.getValue(), is(notNullValue()));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION), is("0"));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_KEY_GENERATION), is("0"));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Annotations.ANNO_STRIMZI_SERVER_CERT_HASH), is("4d715cdd4d715cdd"));
+        assertThat(toCmCaptor.getAllValues().size(), is(1));
+        assertThat(toCmCaptor.getValue(), is(notNullValue()));
+        assertThat(uoCmCaptor.getAllValues().size(), is(1));
+        assertThat(uoCmCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(pdbCaptor.getAllValues().size(), is(1));
-                    assertThat(pdbCaptor.getValue(), is(notNullValue()));
-                    assertThat(pdbCaptor.getValue().getSpec().getMaxUnavailable(), is(new IntOrString(1)));
+        assertThat(depCaptor.getAllValues().size(), is(1));
+        assertThat(depCaptor.getValue(), is(notNullValue()));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION), is("0"));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_KEY_GENERATION), is("0"));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Annotations.ANNO_STRIMZI_SERVER_CERT_HASH), is("4d715cdd4d715cdd"));
 
-                    async.flag();
-                })));
+        assertThat(pdbCaptor.getAllValues().size(), is(1));
+        assertThat(pdbCaptor.getValue(), is(notNullValue()));
+        assertThat(pdbCaptor.getValue().getSpec().getMaxUnavailable(), is(new IntOrString(1)));
+
+        verify(clusterCa, never()).cleanupEndEntityCert(KafkaResources.entityTopicOperatorSecretName(NAME));
+        verify(clusterCa, never()).cleanupEndEntityCert(KafkaResources.entityUserOperatorSecretName(NAME));
     }
 
     @Test
-    public void reconcileWithToAndUoAndWatchNamespaces(VertxTestContext context) {
+    public void reconcileWithToAndUoAndWatchNamespaces() {
         String toWatchNamespace = "to-watch-namespace";
         String uoWatchNamespace = "uo-watch-namespace";
 
@@ -265,6 +265,11 @@ public class EntityOperatorReconcilerTest {
         ArgumentCaptor<PodDisruptionBudget> pdbCaptor = ArgumentCaptor.forClass(PodDisruptionBudget.class);
         when(mockPodDisruptionBudgetOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityOperatorDeploymentName(NAME)), pdbCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
+        Ca clusterCa = mock(Ca.class);
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new CertAndKey(MockCertIssuer.serverKey().getBytes(StandardCharsets.UTF_8), MockCertIssuer.serverCert().getBytes(StandardCharsets.UTF_8))));
+        when(clusterCa.caCertGenerationAnnotation()).thenReturn(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
+
         Kafka kafka = new KafkaBuilder(KAFKA)
                 .editSpec()
                     .withNewEntityOperator()
@@ -287,56 +292,60 @@ public class EntityOperatorReconcilerTest {
                 config,
                 supplier,
                 kafka,
-                CLUSTER_CA,
+                clusterCa,
                 KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
 
-        Checkpoint async = context.checkpoint();
-        rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.succeeding(v -> context.verify(() -> {
-                    assertThat(saCaptor.getAllValues().size(), is(1));
-                    assertThat(saCaptor.getValue(), is(notNullValue()));
+        rcnclr.reconcile(null, null, Clock.systemUTC())
+                .toCompletableFuture().join();
 
-                    assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(toSecretCaptor.getAllValues().get(0), is(notNullValue()));
-                    assertThat(uoSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(uoSecretCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(saCaptor.getAllValues().size(), is(1));
+        assertThat(saCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(netPolicyCaptor.getAllValues().size(), is(1));
-                    assertThat(netPolicyCaptor.getValue(), is(notNullValue()));
+        assertThat(toSecretCaptor.getAllValues().size(), is(1));
+        assertThat(toSecretCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(uoSecretCaptor.getAllValues().size(), is(1));
+        assertThat(uoSecretCaptor.getAllValues().get(0), is(notNullValue()));
 
-                    assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(operatorRoleCaptor.getValue(), is(notNullValue()));
-                    assertThat(toRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(toRoleCaptor.getValue(), is(notNullValue()));
-                    assertThat(uoRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(uoRoleCaptor.getValue(), is(notNullValue()));
+        assertThat(netPolicyCaptor.getAllValues().size(), is(1));
+        assertThat(netPolicyCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(toRoleBindingCaptor.getAllValues().size(), is(2));
-                    assertThat(toRoleBindingCaptor.getAllValues().stream().allMatch(Objects::nonNull), is(true));
-                    assertThat(toRoleBindingCaptor.getAllValues().stream().map(rb -> rb.getMetadata().getNamespace()).toList(), hasItems(toWatchNamespace, NAMESPACE));
-                    assertThat(uoRoleBindingCaptor.getAllValues().size(), is(2));
-                    assertThat(uoRoleBindingCaptor.getAllValues().stream().allMatch(Objects::nonNull), is(true));
-                    assertThat(uoRoleBindingCaptor.getAllValues().stream().map(rb -> rb.getMetadata().getNamespace()).toList(), hasItems(uoWatchNamespace, NAMESPACE));
+        assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
+        assertThat(operatorRoleCaptor.getValue(), is(notNullValue()));
+        assertThat(toRoleCaptor.getAllValues().size(), is(1));
+        assertThat(toRoleCaptor.getValue(), is(notNullValue()));
+        assertThat(uoRoleCaptor.getAllValues().size(), is(1));
+        assertThat(uoRoleCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(toCmCaptor.getAllValues().size(), is(1));
-                    assertThat(toCmCaptor.getValue(), is(notNullValue()));
-                    assertThat(uoCmCaptor.getAllValues().size(), is(1));
-                    assertThat(uoCmCaptor.getValue(), is(notNullValue()));
+        assertThat(toRoleBindingCaptor.getAllValues().size(), is(2));
+        assertThat(toRoleBindingCaptor.getAllValues().stream().allMatch(Objects::nonNull), is(true));
+        assertThat(toRoleBindingCaptor.getAllValues().stream().map(rb -> rb.getMetadata().getNamespace()).toList(), hasItems(toWatchNamespace, NAMESPACE));
+        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(2));
+        assertThat(uoRoleBindingCaptor.getAllValues().stream().allMatch(Objects::nonNull), is(true));
+        assertThat(uoRoleBindingCaptor.getAllValues().stream().map(rb -> rb.getMetadata().getNamespace()).toList(), hasItems(uoWatchNamespace, NAMESPACE));
 
-                    assertThat(depCaptor.getAllValues().size(), is(1));
-                    assertThat(depCaptor.getValue(), is(notNullValue()));
+        assertThat(toCmCaptor.getAllValues().size(), is(1));
+        assertThat(toCmCaptor.getValue(), is(notNullValue()));
+        assertThat(uoCmCaptor.getAllValues().size(), is(1));
+        assertThat(uoCmCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(pdbCaptor.getAllValues().size(), is(1));
-                    assertThat(pdbCaptor.getValue(), is(notNullValue()));
-                    assertThat(pdbCaptor.getValue().getSpec().getMaxUnavailable(), is(new IntOrString(1)));
+        assertThat(depCaptor.getAllValues().size(), is(1));
+        assertThat(depCaptor.getValue(), is(notNullValue()));
 
-                    async.flag();
-                })));
+        assertThat(pdbCaptor.getAllValues().size(), is(1));
+        assertThat(pdbCaptor.getValue(), is(notNullValue()));
+        assertThat(pdbCaptor.getValue().getSpec().getMaxUnavailable(), is(new IntOrString(1)));
+
+        verify(clusterCa, never()).cleanupEndEntityCert(KafkaResources.entityTopicOperatorSecretName(NAME));
+        verify(clusterCa, never()).cleanupEndEntityCert(KafkaResources.entityUserOperatorSecretName(NAME));
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = { true, false })
-    public void reconcileWithToOnly(boolean cruiseControlEnabled, VertxTestContext context) {
+    @CsvSource({
+        "true, true",
+        "true, false",
+        "false, false"
+    })
+    public void reconcileWithToOnly(boolean cruiseControlEnabled, boolean cruiseControlApiAuthEnabled) {
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
         DeploymentOperator mockDepOps = supplier.deploymentOperations;
         SecretOperator mockSecretOps = supplier.secretOperations;
@@ -353,7 +362,7 @@ public class EntityOperatorReconcilerTest {
         when(mockSecretOps.getAsync(eq(NAMESPACE), eq(KafkaResources.entityTopicOperatorSecretName(NAME)))).thenReturn(CompletableFuture.completedFuture(null));
         ArgumentCaptor<Secret> toSecretCaptor = ArgumentCaptor.forClass(Secret.class);
         when(mockSecretOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityTopicOperatorSecretName(NAME)), toSecretCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
-        if (cruiseControlEnabled) {
+        if (cruiseControlApiAuthEnabled) {
             Secret toApiSecret = mock(Secret.class);
             doReturn(Map.of(TOPIC_OPERATOR_USERNAME_KEY, Util.encodeToBase64(TOPIC_OPERATOR_USERNAME), TOPIC_OPERATOR_PASSWORD_KEY, Util.encodeToBase64("changeit"))).when(toApiSecret).getData();
             when(mockSecretOps.getAsync(eq(NAMESPACE), eq(KafkaResources.entityTopicOperatorCcApiSecretName(NAME)))).thenReturn(CompletableFuture.completedFuture(toApiSecret));
@@ -385,6 +394,11 @@ public class EntityOperatorReconcilerTest {
         ArgumentCaptor<PodDisruptionBudget> pdbCaptor = ArgumentCaptor.forClass(PodDisruptionBudget.class);
         when(mockPodDisruptionBudgetOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityOperatorDeploymentName(NAME)), pdbCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
+        Ca clusterCa = mock(Ca.class);
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new CertAndKey(MockCertIssuer.serverKey().getBytes(StandardCharsets.UTF_8), MockCertIssuer.serverCert().getBytes(StandardCharsets.UTF_8))));
+        when(clusterCa.caCertGenerationAnnotation()).thenReturn(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
+
         Kafka kafka = new KafkaBuilder(KAFKA)
                 .editSpec()
                     .withNewEntityOperator()
@@ -395,7 +409,9 @@ public class EntityOperatorReconcilerTest {
                 .build();
 
         if (cruiseControlEnabled) {
-            kafka.getSpec().setCruiseControl(new CruiseControlSpecBuilder().build());
+            kafka.getSpec().setCruiseControl(new CruiseControlSpecBuilder()
+                    .withConfig(Map.of(CruiseControlConfigurationParameters.WEBSERVER_SECURITY_ENABLE.getValue(), cruiseControlApiAuthEnabled))
+                    .build());
         }
 
         EntityOperatorReconciler rcnclr = new EntityOperatorReconciler(
@@ -403,57 +419,62 @@ public class EntityOperatorReconcilerTest {
                 ResourceUtils.dummyClusterOperatorConfig(),
                 supplier,
                 kafka,
-                CLUSTER_CA,
+                clusterCa,
                 KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
 
-        Checkpoint async = context.checkpoint();
-        rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.succeeding(v -> context.verify(() -> {
-                    assertThat(saCaptor.getAllValues().size(), is(1));
-                    assertThat(saCaptor.getValue(), is(notNullValue()));
+        rcnclr.reconcile(null, null, Clock.systemUTC())
+                .toCompletableFuture().join();
 
-                    if (cruiseControlEnabled) {
-                        assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                        assertThat(toSecretCaptor.getAllValues().get(0), is(notNullValue()));
-                    } else {
-                        assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                        assertThat(toSecretCaptor.getAllValues().get(0), is(notNullValue()));
-                    }
-                    assertThat(uoSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(uoSecretCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(saCaptor.getAllValues().size(), is(1));
+        assertThat(saCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(netPolicyCaptor.getAllValues().size(), is(1));
-                    assertThat(netPolicyCaptor.getValue(), is(notNullValue()));
+        assertThat(toSecretCaptor.getAllValues().size(), is(1));
+        assertThat(toSecretCaptor.getAllValues().get(0), is(notNullValue()));
 
-                    assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(operatorRoleCaptor.getValue(), is(notNullValue()));
+        assertThat(uoSecretCaptor.getAllValues().size(), is(1));
+        assertThat(uoSecretCaptor.getAllValues().get(0), is(nullValue()));
 
-                    assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(toRoleBindingCaptor.getAllValues().get(0), is(notNullValue()));
-                    assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(netPolicyCaptor.getAllValues().size(), is(1));
+        assertThat(netPolicyCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(toCmCaptor.getAllValues().size(), is(1));
-                    assertThat(toCmCaptor.getValue(), is(notNullValue()));
-                    assertThat(uoCmCaptor.getAllValues().size(), is(1));
-                    assertThat(uoCmCaptor.getValue(), is(nullValue()));
+        assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
+        assertThat(operatorRoleCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(depCaptor.getAllValues().size(), is(1));
-                    assertThat(depCaptor.getValue(), is(notNullValue()));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION), is("0"));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_KEY_GENERATION), is("0"));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Annotations.ANNO_STRIMZI_SERVER_CERT_HASH), is("4d715cdd"));
+        assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(toRoleBindingCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
 
-                    assertThat(pdbCaptor.getAllValues().size(), is(1));
-                    assertThat(pdbCaptor.getValue(), is(notNullValue()));
-                    assertThat(pdbCaptor.getValue().getSpec().getMaxUnavailable(), is(new IntOrString(1)));
+        assertThat(toCmCaptor.getAllValues().size(), is(1));
+        assertThat(toCmCaptor.getValue(), is(notNullValue()));
+        assertThat(uoCmCaptor.getAllValues().size(), is(1));
+        assertThat(uoCmCaptor.getValue(), is(nullValue()));
 
-                    async.flag();
-                })));
+        assertThat(depCaptor.getAllValues().size(), is(1));
+        assertThat(depCaptor.getValue(), is(notNullValue()));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION), is("0"));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_KEY_GENERATION), is("0"));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Annotations.ANNO_STRIMZI_SERVER_CERT_HASH), is("4d715cdd"));
+
+        // The Cruise Control API Secret for the Topic Operator is used only when the Cruise Control API authentication is enabled
+        if (cruiseControlApiAuthEnabled) {
+            assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Annotations.ANNO_STRIMZI_AUTH_HASH), is(notNullValue()));
+            verify(mockSecretOps, times(1)).getAsync(eq(NAMESPACE), eq(KafkaResources.entityTopicOperatorCcApiSecretName(NAME)));
+        } else {
+            assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Annotations.ANNO_STRIMZI_AUTH_HASH), is(nullValue()));
+            verify(mockSecretOps, never()).getAsync(eq(NAMESPACE), eq(KafkaResources.entityTopicOperatorCcApiSecretName(NAME)));
+        }
+
+        assertThat(pdbCaptor.getAllValues().size(), is(1));
+        assertThat(pdbCaptor.getValue(), is(notNullValue()));
+        assertThat(pdbCaptor.getValue().getSpec().getMaxUnavailable(), is(new IntOrString(1)));
+
+        verify(clusterCa, never()).cleanupEndEntityCert(KafkaResources.entityTopicOperatorSecretName(NAME));
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityUserOperatorSecretName(NAME));
     }
 
     @Test
-    public void reconcileWithUoOnly(VertxTestContext context) {
+    public void reconcileWithUoOnly() {
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
         DeploymentOperator mockDepOps = supplier.deploymentOperations;
         SecretOperator mockSecretOps = supplier.secretOperations;
@@ -497,6 +518,11 @@ public class EntityOperatorReconcilerTest {
         ArgumentCaptor<PodDisruptionBudget> pdbCaptor = ArgumentCaptor.forClass(PodDisruptionBudget.class);
         when(mockPodDisruptionBudgetOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityOperatorDeploymentName(NAME)), pdbCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
+        Ca clusterCa = mock(Ca.class);
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new CertAndKey(MockCertIssuer.serverKey().getBytes(StandardCharsets.UTF_8), MockCertIssuer.serverCert().getBytes(StandardCharsets.UTF_8))));
+        when(clusterCa.caCertGenerationAnnotation()).thenReturn(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
+
         Kafka kafka = new KafkaBuilder(KAFKA)
                 .editSpec()
                     .withNewEntityOperator()
@@ -511,52 +537,52 @@ public class EntityOperatorReconcilerTest {
                 ResourceUtils.dummyClusterOperatorConfig(),
                 supplier,
                 kafka,
-                CLUSTER_CA,
+                clusterCa,
                 KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
 
-        Checkpoint async = context.checkpoint();
-        rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.succeeding(v -> context.verify(() -> {
-                    assertThat(saCaptor.getAllValues().size(), is(1));
-                    assertThat(saCaptor.getValue(), is(notNullValue()));
+        rcnclr.reconcile(null, null, Clock.systemUTC())
+                .toCompletableFuture().join();
 
-                    assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(toSecretCaptor.getAllValues().get(0), is(nullValue()));
-                    assertThat(uoSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(uoSecretCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(saCaptor.getAllValues().size(), is(1));
+        assertThat(saCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(netPolicyCaptor.getAllValues().size(), is(1));
-                    assertThat(netPolicyCaptor.getValue(), is(notNullValue()));
+        assertThat(toSecretCaptor.getAllValues().size(), is(1));
+        assertThat(toSecretCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(uoSecretCaptor.getAllValues().size(), is(1));
+        assertThat(uoSecretCaptor.getAllValues().get(0), is(notNullValue()));
 
-                    assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(operatorRoleCaptor.getValue(), is(notNullValue()));
+        assertThat(netPolicyCaptor.getAllValues().size(), is(1));
+        assertThat(netPolicyCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(toRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
-                    assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(notNullValue()));
+        assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
+        assertThat(operatorRoleCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(toCmCaptor.getAllValues().size(), is(1));
-                    assertThat(toCmCaptor.getValue(), is(nullValue()));
-                    assertThat(uoCmCaptor.getAllValues().size(), is(1));
-                    assertThat(uoCmCaptor.getValue(), is(notNullValue()));
+        assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(toRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(notNullValue()));
 
-                    assertThat(depCaptor.getAllValues().size(), is(1));
-                    assertThat(depCaptor.getValue(), is(notNullValue()));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION), is("0"));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_KEY_GENERATION), is("0"));
-                    assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Annotations.ANNO_STRIMZI_SERVER_CERT_HASH), is("4d715cdd"));
+        assertThat(toCmCaptor.getAllValues().size(), is(1));
+        assertThat(toCmCaptor.getValue(), is(nullValue()));
+        assertThat(uoCmCaptor.getAllValues().size(), is(1));
+        assertThat(uoCmCaptor.getValue(), is(notNullValue()));
 
-                    assertThat(pdbCaptor.getAllValues().size(), is(1));
-                    assertThat(pdbCaptor.getValue(), is(notNullValue()));
-                    assertThat(pdbCaptor.getValue().getSpec().getMaxUnavailable(), is(new IntOrString(1)));
+        assertThat(depCaptor.getAllValues().size(), is(1));
+        assertThat(depCaptor.getValue(), is(notNullValue()));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION), is("0"));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_KEY_GENERATION), is("0"));
+        assertThat(depCaptor.getValue().getSpec().getTemplate().getMetadata().getAnnotations().get(Annotations.ANNO_STRIMZI_SERVER_CERT_HASH), is("4d715cdd"));
 
-                    async.flag();
-                })));
+        assertThat(pdbCaptor.getAllValues().size(), is(1));
+        assertThat(pdbCaptor.getValue(), is(notNullValue()));
+        assertThat(pdbCaptor.getValue().getSpec().getMaxUnavailable(), is(new IntOrString(1)));
+
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityTopicOperatorSecretName(NAME));
+        verify(clusterCa, never()).cleanupEndEntityCert(KafkaResources.entityUserOperatorSecretName(NAME));
     }
 
     @Test
-    public void reconcileWithoutUoAndTo(VertxTestContext context) {
+    public void reconcileWithoutUoAndTo() {
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
         DeploymentOperator mockDepOps = supplier.deploymentOperations;
         SecretOperator mockSecretOps = supplier.secretOperations;
@@ -598,6 +624,11 @@ public class EntityOperatorReconcilerTest {
 
         ArgumentCaptor<PodDisruptionBudget> pdbCaptor = ArgumentCaptor.forClass(PodDisruptionBudget.class);
         when(mockPodDisruptionBudgetOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityOperatorDeploymentName(NAME)), pdbCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
+
+        Ca clusterCa = mock(Ca.class);
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new CertAndKey(MockCertIssuer.serverKey().getBytes(StandardCharsets.UTF_8), MockCertIssuer.serverCert().getBytes(StandardCharsets.UTF_8))));
+        when(clusterCa.caCertGenerationAnnotation()).thenReturn(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
 
         Kafka kafka = new KafkaBuilder(KAFKA)
                 .editSpec()
@@ -611,48 +642,48 @@ public class EntityOperatorReconcilerTest {
                 ResourceUtils.dummyClusterOperatorConfig(),
                 supplier,
                 kafka,
-                CLUSTER_CA,
+                clusterCa,
                 KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
 
-        Checkpoint async = context.checkpoint();
-        rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.succeeding(v -> context.verify(() -> {
-                    assertThat(saCaptor.getAllValues().size(), is(1));
-                    assertThat(saCaptor.getValue(), is(nullValue()));
+        rcnclr.reconcile(null, null, Clock.systemUTC())
+                .toCompletableFuture().join();
 
-                    assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(toSecretCaptor.getAllValues().get(0), is(nullValue()));
-                    assertThat(uoSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(uoSecretCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(saCaptor.getAllValues().size(), is(1));
+        assertThat(saCaptor.getValue(), is(nullValue()));
 
-                    assertThat(netPolicyCaptor.getAllValues().size(), is(1));
-                    assertThat(netPolicyCaptor.getValue(), is(nullValue()));
+        assertThat(toSecretCaptor.getAllValues().size(), is(1));
+        assertThat(toSecretCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(uoSecretCaptor.getAllValues().size(), is(1));
+        assertThat(uoSecretCaptor.getAllValues().get(0), is(nullValue()));
 
-                    assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(operatorRoleCaptor.getValue(), is(nullValue()));
+        assertThat(netPolicyCaptor.getAllValues().size(), is(1));
+        assertThat(netPolicyCaptor.getValue(), is(nullValue()));
 
-                    assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(toRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
-                    assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
+        assertThat(operatorRoleCaptor.getValue(), is(nullValue()));
 
-                    assertThat(toCmCaptor.getAllValues().size(), is(1));
-                    assertThat(toCmCaptor.getValue(), is(nullValue()));
-                    assertThat(uoCmCaptor.getAllValues().size(), is(1));
-                    assertThat(uoCmCaptor.getValue(), is(nullValue()));
+        assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(toRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
 
-                    assertThat(depCaptor.getAllValues().size(), is(1));
-                    assertThat(depCaptor.getValue(), is(nullValue()));
+        assertThat(toCmCaptor.getAllValues().size(), is(1));
+        assertThat(toCmCaptor.getValue(), is(nullValue()));
+        assertThat(uoCmCaptor.getAllValues().size(), is(1));
+        assertThat(uoCmCaptor.getValue(), is(nullValue()));
 
-                    assertThat(pdbCaptor.getAllValues().size(), is(1));
-                    assertThat(pdbCaptor.getValue(), is(nullValue()));
+        assertThat(depCaptor.getAllValues().size(), is(1));
+        assertThat(depCaptor.getValue(), is(nullValue()));
 
-                    async.flag();
-                })));
+        assertThat(pdbCaptor.getAllValues().size(), is(1));
+        assertThat(pdbCaptor.getValue(), is(nullValue()));
+
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityTopicOperatorSecretName(NAME));
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityUserOperatorSecretName(NAME));
     }
 
     @Test
-    public void reconcileWithoutEo(VertxTestContext context) {
+    public void reconcileWithoutEo() {
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
         DeploymentOperator mockDepOps = supplier.deploymentOperations;
         SecretOperator mockSecretOps = supplier.secretOperations;
@@ -695,53 +726,58 @@ public class EntityOperatorReconcilerTest {
         ArgumentCaptor<PodDisruptionBudget> pdbCaptor = ArgumentCaptor.forClass(PodDisruptionBudget.class);
         when(mockPodDisruptionBudgetOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityOperatorDeploymentName(NAME)), pdbCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
+        Ca clusterCa = mock(Ca.class);
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new CertAndKey(MockCertIssuer.serverKey().getBytes(StandardCharsets.UTF_8), MockCertIssuer.serverCert().getBytes(StandardCharsets.UTF_8))));
+        when(clusterCa.caCertGenerationAnnotation()).thenReturn(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
+
         EntityOperatorReconciler rcnclr = new EntityOperatorReconciler(
                 Reconciliation.DUMMY_RECONCILIATION,
                 ResourceUtils.dummyClusterOperatorConfig(),
                 supplier,
                 KAFKA,
-                CLUSTER_CA,
+                clusterCa,
                 KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
 
-        Checkpoint async = context.checkpoint();
-        rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.succeeding(v -> context.verify(() -> {
-                    assertThat(saCaptor.getAllValues().size(), is(1));
-                    assertThat(saCaptor.getValue(), is(nullValue()));
+        rcnclr.reconcile(null, null, Clock.systemUTC())
+                .toCompletableFuture().join();
 
-                    assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(toSecretCaptor.getAllValues().get(0), is(nullValue()));
-                    assertThat(uoSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(uoSecretCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(saCaptor.getAllValues().size(), is(1));
+        assertThat(saCaptor.getValue(), is(nullValue()));
 
-                    assertThat(netPolicyCaptor.getAllValues().size(), is(1));
-                    assertThat(netPolicyCaptor.getValue(), is(nullValue()));
+        assertThat(toSecretCaptor.getAllValues().size(), is(1));
+        assertThat(toSecretCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(uoSecretCaptor.getAllValues().size(), is(1));
+        assertThat(uoSecretCaptor.getAllValues().get(0), is(nullValue()));
 
-                    assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(operatorRoleCaptor.getValue(), is(nullValue()));
+        assertThat(netPolicyCaptor.getAllValues().size(), is(1));
+        assertThat(netPolicyCaptor.getValue(), is(nullValue()));
 
-                    assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(toRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
-                    assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
-                    assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
+        assertThat(operatorRoleCaptor.getValue(), is(nullValue()));
 
-                    assertThat(toCmCaptor.getAllValues().size(), is(1));
-                    assertThat(toCmCaptor.getValue(), is(nullValue()));
-                    assertThat(uoCmCaptor.getAllValues().size(), is(1));
-                    assertThat(uoCmCaptor.getValue(), is(nullValue()));
+        assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(toRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
+        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
+        assertThat(uoRoleBindingCaptor.getAllValues().get(0), is(nullValue()));
 
-                    assertThat(depCaptor.getAllValues().size(), is(1));
-                    assertThat(depCaptor.getValue(), is(nullValue()));
+        assertThat(toCmCaptor.getAllValues().size(), is(1));
+        assertThat(toCmCaptor.getValue(), is(nullValue()));
+        assertThat(uoCmCaptor.getAllValues().size(), is(1));
+        assertThat(uoCmCaptor.getValue(), is(nullValue()));
 
-                    assertThat(pdbCaptor.getAllValues().size(), is(1));
-                    assertThat(pdbCaptor.getValue(), is(nullValue()));
+        assertThat(depCaptor.getAllValues().size(), is(1));
+        assertThat(depCaptor.getValue(), is(nullValue()));
 
-                    async.flag();
-                })));
+        assertThat(pdbCaptor.getAllValues().size(), is(1));
+        assertThat(pdbCaptor.getValue(), is(nullValue()));
+
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityTopicOperatorSecretName(NAME));
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityUserOperatorSecretName(NAME));
     }
 
     @Test
-    public void reconcileWithToAndUoAndWatchNamespacesWithFeatureDisabled(VertxTestContext context) {
+    public void reconcileWithToAndUoAndWatchNamespacesWithFeatureDisabled() {
         String toWatchNamespace = "to-watch-namespace";
 
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
@@ -791,6 +827,11 @@ public class EntityOperatorReconcilerTest {
         ArgumentCaptor<PodDisruptionBudget> pdbCaptor = ArgumentCaptor.forClass(PodDisruptionBudget.class);
         when(mockPodDisruptionBudgetOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityOperatorDeploymentName(NAME)), pdbCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
+        Ca clusterCa = mock(Ca.class);
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new CertAndKey(MockCertIssuer.serverKey().getBytes(StandardCharsets.UTF_8), MockCertIssuer.serverCert().getBytes(StandardCharsets.UTF_8))));
+        when(clusterCa.caCertGenerationAnnotation()).thenReturn(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
+
         // Create Kafka CR with Topic Operator having watchedNamespace configured
         Kafka kafka = new KafkaBuilder(KAFKA)
                 .editSpec()
@@ -815,61 +856,64 @@ public class EntityOperatorReconcilerTest {
                 config,
                 supplier,
                 kafka,
-                CLUSTER_CA,
+                clusterCa,
                 KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
 
-        Checkpoint async = context.checkpoint();
-        rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.failing(error -> context.verify(() -> {
-                    // Verify the reconciliation failed with InvalidConfigurationException
-                    assertThat(error, instanceOf(InvalidConfigurationException.class));
-                    assertThat(error.getMessage(), is("Entity Operator deployment deleted because Topic Operator and/or User Operator are configured with " +
-                            "watchedNamespace set to a different namespace but the feature is disabled. " +
-                            "To enable cross-namespace watching, set STRIMZI_ENTITY_OPERATOR_WATCHED_NAMESPACE_ENABLED=true"));
+        CompletionException ex = assertThrows(CompletionException.class, () ->
+                rcnclr.reconcile(null, null, Clock.systemUTC())
+                        .toCompletableFuture().join()
+        );
+        Throwable error = ex.getCause();
 
-                    // Verify all resources are deleted (null passed to reconcile) before failure
-                    assertThat(saCaptor.getAllValues().size(), is(1));
-                    assertThat(saCaptor.getValue(), is(nullValue()));
+        // Verify the reconciliation failed with InvalidConfigurationException
+        assertThat(error, instanceOf(InvalidConfigurationException.class));
+        assertThat(error.getMessage(), is("Entity Operator deployment deleted because Topic Operator and/or User Operator are configured with " +
+                "watchedNamespace set to a different namespace but the feature is disabled. " +
+                "To enable cross-namespace watching, set STRIMZI_ENTITY_OPERATOR_WATCHED_NAMESPACE_ENABLED=true"));
 
-                    assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(toSecretCaptor.getValue(), is(nullValue()));
-                    assertThat(uoSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(uoSecretCaptor.getValue(), is(nullValue()));
+        // Verify all resources are deleted (null passed to reconcile) before failure
+        assertThat(saCaptor.getAllValues().size(), is(1));
+        assertThat(saCaptor.getValue(), is(nullValue()));
 
-                    assertThat(netPolicyCaptor.getAllValues().size(), is(1));
-                    assertThat(netPolicyCaptor.getValue(), is(nullValue()));
+        assertThat(toSecretCaptor.getAllValues().size(), is(1));
+        assertThat(toSecretCaptor.getValue(), is(nullValue()));
+        assertThat(uoSecretCaptor.getAllValues().size(), is(1));
+        assertThat(uoSecretCaptor.getValue(), is(nullValue()));
 
-                    assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(operatorRoleCaptor.getValue(), is(nullValue()));
+        assertThat(netPolicyCaptor.getAllValues().size(), is(1));
+        assertThat(netPolicyCaptor.getValue(), is(nullValue()));
 
-                    // Both TO and UO Roles in watched namespace - should be 2 calls, both with null
-                    assertThat(watchedNamespaceRoleCaptor.getAllValues().size(), is(2));
-                    assertThat(watchedNamespaceRoleCaptor.getAllValues().stream().allMatch(r -> r == null), is(true));
+        assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
+        assertThat(operatorRoleCaptor.getValue(), is(nullValue()));
 
-                    assertThat(toRoleBindingCaptor.getAllValues().size(), is(2));
-                    assertThat(toRoleBindingCaptor.getAllValues().stream().allMatch(rb -> rb == null), is(true));
+        // Both TO and UO Roles in watched namespace - should be 2 calls, both with null
+        assertThat(watchedNamespaceRoleCaptor.getAllValues().size(), is(2));
+        assertThat(watchedNamespaceRoleCaptor.getAllValues().stream().allMatch(r -> r == null), is(true));
 
-                    assertThat(uoRoleBindingCaptor.getAllValues().size(), is(2));
-                    assertThat(uoRoleBindingCaptor.getAllValues().stream().allMatch(rb -> rb == null), is(true));
+        assertThat(toRoleBindingCaptor.getAllValues().size(), is(2));
+        assertThat(toRoleBindingCaptor.getAllValues().stream().allMatch(rb -> rb == null), is(true));
 
-                    assertThat(toCmCaptor.getAllValues().size(), is(1));
-                    assertThat(toCmCaptor.getValue(), is(nullValue()));
-                    assertThat(uoCmCaptor.getAllValues().size(), is(1));
-                    assertThat(uoCmCaptor.getValue(), is(nullValue()));
+        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(2));
+        assertThat(uoRoleBindingCaptor.getAllValues().stream().allMatch(rb -> rb == null), is(true));
 
-                    assertThat(depCaptor.getAllValues().size(), is(1));
-                    assertThat(depCaptor.getValue(), is(nullValue()));
+        assertThat(toCmCaptor.getAllValues().size(), is(1));
+        assertThat(toCmCaptor.getValue(), is(nullValue()));
+        assertThat(uoCmCaptor.getAllValues().size(), is(1));
+        assertThat(uoCmCaptor.getValue(), is(nullValue()));
 
-                    assertThat(pdbCaptor.getAllValues().size(), is(1));
-                    assertThat(pdbCaptor.getValue(), is(nullValue()));
+        assertThat(depCaptor.getAllValues().size(), is(1));
+        assertThat(depCaptor.getValue(), is(nullValue()));
 
-                    async.flag();
-                })));
+        assertThat(pdbCaptor.getAllValues().size(), is(1));
+        assertThat(pdbCaptor.getValue(), is(nullValue()));
+
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityTopicOperatorSecretName(NAME));
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityUserOperatorSecretName(NAME));
     }
 
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
-    public void reconcileWithOnlyOneOperatorWatchedNamespaceAndFeatureDisabled(boolean topicOperatorWatches, VertxTestContext context) {
+    public void reconcileWithOnlyOneOperatorWatchedNamespaceAndFeatureDisabled(boolean topicOperatorWatches) {
         String watchNamespace = "watch-namespace";
 
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
@@ -918,6 +962,11 @@ public class EntityOperatorReconcilerTest {
         ArgumentCaptor<PodDisruptionBudget> pdbCaptor = ArgumentCaptor.forClass(PodDisruptionBudget.class);
         when(mockPodDisruptionBudgetOps.reconcile(any(), eq(NAMESPACE), eq(KafkaResources.entityOperatorDeploymentName(NAME)), pdbCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
+        Ca clusterCa = mock(Ca.class);
+        when(clusterCa.maybeCopyOrGenerateClientCert(any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new CertAndKey(MockCertIssuer.serverKey().getBytes(StandardCharsets.UTF_8), MockCertIssuer.serverCert().getBytes(StandardCharsets.UTF_8))));
+        when(clusterCa.caCertGenerationAnnotation()).thenReturn(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
+
         // Create Kafka CR with only one operator having watchedNamespace configured
         Kafka kafka = new KafkaBuilder(KAFKA)
                 .editSpec()
@@ -942,60 +991,63 @@ public class EntityOperatorReconcilerTest {
                 config,
                 supplier,
                 kafka,
-                CLUSTER_CA,
+                clusterCa,
                 KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
 
-        Checkpoint async = context.checkpoint();
-        rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.failing(error -> context.verify(() -> {
-                    // Verify the reconciliation failed with InvalidConfigurationException
-                    assertThat(error, instanceOf(InvalidConfigurationException.class));
+        CompletionException ex = assertThrows(CompletionException.class, () ->
+                rcnclr.reconcile(null, null, Clock.systemUTC())
+                        .toCompletableFuture().join()
+        );
+        Throwable error = ex.getCause();
 
-                    // Verify ENTIRE Entity Operator deployment is deleted before failure
-                    // even though only one operator has watchedNamespace configured
+        // Verify the reconciliation failed with InvalidConfigurationException
+        assertThat(error, instanceOf(InvalidConfigurationException.class));
 
-                    assertThat(saCaptor.getAllValues().size(), is(1));
-                    assertThat(saCaptor.getValue(), is(nullValue()));
+        // Verify ENTIRE Entity Operator deployment is deleted before failure
+        // even though only one operator has watchedNamespace configured
 
-                    assertThat(toSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(toSecretCaptor.getValue(), is(nullValue()));
-                    assertThat(uoSecretCaptor.getAllValues().size(), is(1));
-                    assertThat(uoSecretCaptor.getValue(), is(nullValue()));
+        assertThat(saCaptor.getAllValues().size(), is(1));
+        assertThat(saCaptor.getValue(), is(nullValue()));
 
-                    assertThat(netPolicyCaptor.getAllValues().size(), is(1));
-                    assertThat(netPolicyCaptor.getValue(), is(nullValue()));
+        assertThat(toSecretCaptor.getAllValues().size(), is(1));
+        assertThat(toSecretCaptor.getValue(), is(nullValue()));
+        assertThat(uoSecretCaptor.getAllValues().size(), is(1));
+        assertThat(uoSecretCaptor.getValue(), is(nullValue()));
 
-                    assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(operatorRoleCaptor.getValue(), is(nullValue()));
+        assertThat(netPolicyCaptor.getAllValues().size(), is(1));
+        assertThat(netPolicyCaptor.getValue(), is(nullValue()));
 
-                    assertThat(watchRoleCaptor.getAllValues().size(), is(1));
-                    assertThat(watchRoleCaptor.getValue(), is(nullValue()));
+        assertThat(operatorRoleCaptor.getAllValues().size(), is(1));
+        assertThat(operatorRoleCaptor.getValue(), is(nullValue()));
 
-                    // RoleBindings should be deleted (both cluster namespace and watched namespace)
-                    if (topicOperatorWatches) {
-                        assertThat(toRoleBindingCaptor.getAllValues().size(), is(2));
-                        assertThat(toRoleBindingCaptor.getAllValues().stream().allMatch(rb -> rb == null), is(true));
-                        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
-                        assertThat(uoRoleBindingCaptor.getValue(), is(nullValue()));
-                    } else {
-                        assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
-                        assertThat(toRoleBindingCaptor.getValue(), is(nullValue()));
-                        assertThat(uoRoleBindingCaptor.getAllValues().size(), is(2));
-                        assertThat(uoRoleBindingCaptor.getAllValues().stream().allMatch(rb -> rb == null), is(true));
-                    }
+        assertThat(watchRoleCaptor.getAllValues().size(), is(1));
+        assertThat(watchRoleCaptor.getValue(), is(nullValue()));
 
-                    assertThat(toCmCaptor.getAllValues().size(), is(1));
-                    assertThat(toCmCaptor.getValue(), is(nullValue()));
-                    assertThat(uoCmCaptor.getAllValues().size(), is(1));
-                    assertThat(uoCmCaptor.getValue(), is(nullValue()));
+        // RoleBindings should be deleted (both cluster namespace and watched namespace)
+        if (topicOperatorWatches) {
+            assertThat(toRoleBindingCaptor.getAllValues().size(), is(2));
+            assertThat(toRoleBindingCaptor.getAllValues().stream().allMatch(rb -> rb == null), is(true));
+            assertThat(uoRoleBindingCaptor.getAllValues().size(), is(1));
+            assertThat(uoRoleBindingCaptor.getValue(), is(nullValue()));
+        } else {
+            assertThat(toRoleBindingCaptor.getAllValues().size(), is(1));
+            assertThat(toRoleBindingCaptor.getValue(), is(nullValue()));
+            assertThat(uoRoleBindingCaptor.getAllValues().size(), is(2));
+            assertThat(uoRoleBindingCaptor.getAllValues().stream().allMatch(rb -> rb == null), is(true));
+        }
 
-                    assertThat(depCaptor.getAllValues().size(), is(1));
-                    assertThat(depCaptor.getValue(), is(nullValue()));
+        assertThat(toCmCaptor.getAllValues().size(), is(1));
+        assertThat(toCmCaptor.getValue(), is(nullValue()));
+        assertThat(uoCmCaptor.getAllValues().size(), is(1));
+        assertThat(uoCmCaptor.getValue(), is(nullValue()));
 
-                    assertThat(pdbCaptor.getAllValues().size(), is(1));
-                    assertThat(pdbCaptor.getValue(), is(nullValue()));
+        assertThat(depCaptor.getAllValues().size(), is(1));
+        assertThat(depCaptor.getValue(), is(nullValue()));
 
-                    async.flag();
-                })));
+        assertThat(pdbCaptor.getAllValues().size(), is(1));
+        assertThat(pdbCaptor.getValue(), is(nullValue()));
+
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityTopicOperatorSecretName(NAME));
+        verify(clusterCa, times(1)).cleanupEndEntityCert(KafkaResources.entityUserOperatorSecretName(NAME));
     }
 }

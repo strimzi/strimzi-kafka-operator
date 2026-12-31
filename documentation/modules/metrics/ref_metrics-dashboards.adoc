@@ -47,7 +47,10 @@ The dashboards are populated with a representative set of metrics for monitoring
 |Cruise Control
 |`strimzi-cruise-control.json`
 
-|Kafka Exporter
+|Extra Metrics
+|`strimzi-extra-metrics.json`
+
+|Kafka Exporter (deprecated)
 |`strimzi-kafka-exporter.json`
 
 |===

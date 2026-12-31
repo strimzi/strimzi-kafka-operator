@@ -174,7 +174,7 @@ public class KafkaListenerReconcilerTLSRoutesTest {
         MockKafkaListenersReconciler reconciler = new MockKafkaListenersReconciler(
                 reconciliation,
                 kafkaCluster,
-                new PlatformFeaturesAvailability(true, false, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
+                new PlatformFeaturesAvailability(true, false, false, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
                 supplier.secretOperations,
                 supplier.serviceOperations,
                 supplier.routeOperations,
@@ -186,7 +186,7 @@ public class KafkaListenerReconcilerTLSRoutesTest {
                 reconciler.reconcile().toCompletableFuture().join()
         );
         assertThat(ex.getCause(), is(instanceOf(RuntimeException.class)));
-        assertThat(ex.getCause().getMessage(), is("The Gateway API TLSRoute resource is not available in this Kubernetes cluster. Exposing Kafka cluster my-kafka using TLSRoutes is not possible."));
+        assertThat(ex.getCause().getMessage(), is("The Gateway API TLSRoute resource is not available in this Kubernetes cluster. Exposing Kafka cluster my-kafka using TLSRoutes is not possible. If the API has become available since the cluster operator was started, delete the cluster operator pod so it is recreated. The cluster operator refreshes the set of available features during startup."));
     }
 
     @Test
@@ -274,7 +274,7 @@ public class KafkaListenerReconcilerTLSRoutesTest {
         MockKafkaListenersReconciler reconciler = new MockKafkaListenersReconciler(
                 reconciliation,
                 kafkaCluster,
-                new PlatformFeaturesAvailability(false, true, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
+                new PlatformFeaturesAvailability(false, true, false, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
                 supplier.secretOperations,
                 supplier.serviceOperations,
                 supplier.routeOperations,
@@ -286,7 +286,7 @@ public class KafkaListenerReconcilerTLSRoutesTest {
 
         // Check status
         assertThat(res.listenerStatuses.size(), is(1));
-        ListenerStatus listenerStatus = res.listenerStatuses.get(0);
+        ListenerStatus listenerStatus = res.listenerStatuses.get("external");
         assertThat(listenerStatus.getBootstrapServers(), is(DNS_NAME_FOR_BOOTSTRAP_SERVICE + ":443"));
         assertThat(listenerStatus.getAddresses().size(), is(1));
         assertThat(listenerStatus.getAddresses().get(0).getHost(), is(DNS_NAME_FOR_BOOTSTRAP_SERVICE));
@@ -386,7 +386,7 @@ public class KafkaListenerReconcilerTLSRoutesTest {
         MockKafkaListenersReconciler reconciler = new MockKafkaListenersReconciler(
                 reconciliation,
                 kafkaCluster,
-                new PlatformFeaturesAvailability(false, true, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
+                new PlatformFeaturesAvailability(false, true, false, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
                 supplier.secretOperations,
                 supplier.serviceOperations,
                 supplier.routeOperations,
@@ -499,7 +499,7 @@ public class KafkaListenerReconcilerTLSRoutesTest {
         MockKafkaListenersReconciler reconciler = new MockKafkaListenersReconciler(
                 reconciliation,
                 kafkaCluster,
-                new PlatformFeaturesAvailability(false, true, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
+                new PlatformFeaturesAvailability(false, true, false, KubernetesVersion.MINIMAL_SUPPORTED_VERSION),
                 supplier.secretOperations,
                 supplier.serviceOperations,
                 supplier.routeOperations,

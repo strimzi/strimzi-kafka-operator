@@ -4,10 +4,6 @@
  */
 package io.strimzi.build.kafka.metadata;
 
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.strimzi.kafka.config.model.ConfigModel;
 import io.strimzi.kafka.config.model.ConfigModels;
 import io.strimzi.kafka.config.model.Scope;
@@ -16,6 +12,9 @@ import kafka.Kafka;
 import kafka.server.KafkaConfig$;
 import org.apache.kafka.common.config.ConfigDef;
 import org.apache.kafka.server.common.MetadataVersion;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
 import java.io.IOException;
@@ -58,13 +57,12 @@ public class KafkaConfigModelGenerator {
     public static void main(String[] args) throws Exception {
         String version = kafkaVersion();
         Map<String, ConfigModel> configs = configs(version);
-        addPrometheusMetricsReporterAllowListConfig(configs);
 
-        ObjectMapper mapper = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY).build();
+        JsonMapper jsonMapper = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY).build();
         ConfigModels root = new ConfigModels();
         root.setVersion(version);
         root.setConfigs(configs);
-        mapper.writeValue(new File(args[0]), root);
+        jsonMapper.writeValue(new File(args[0]), root);
     }
 
     private static String kafkaVersion() throws IOException {
@@ -132,21 +130,6 @@ public class KafkaConfigModelGenerator {
             result.put(configName, descriptor);
         }
         return result;
-    }
-
-    /**
-     * Adds `prometheus.metrics.reporter.allowlist` with its configuration to the ConfigModel,
-     * so we are able to update it dynamically in Kafka brokers/controllers.
-     *
-     * @param configs   config models of the Kafka version that should be updated with another config model
-     */
-    private static void addPrometheusMetricsReporterAllowListConfig(Map<String, ConfigModel> configs) {
-        String prometheusMetricAllowListName = "prometheus.metrics.reporter.allowlist";
-        ConfigModel prometheusMetricConfigModel = new ConfigModel();
-        prometheusMetricConfigModel.setScope(Scope.CLUSTER_WIDE);
-        prometheusMetricConfigModel.setType(Type.LIST);
-
-        configs.put(prometheusMetricAllowListName, prometheusMetricConfigModel);
     }
 
     private static Type parseType(String typeStr) {
@@ -304,33 +287,13 @@ public class KafkaConfigModelGenerator {
         }
     }
 
-    @SuppressWarnings("checkstyle:NoFullyQualifiedClassNames") // False positive, fully qualified class name used in a string
     static Map<String, String> brokerDynamicUpdates() {
-        // From Kafka 4.3.0, this logic moved from the Scala class kafka.server.DynamicBrokerConfig to the Java class
-        // org.apache.kafka.server.config.DynamicBrokerConfig. As we need to build the configuration models for both
-        // older and newer Kafka versions, we have to detect which class is present and use it.
-        //
-        // This condition can be removed once we support only Kafka 4.3.0 and newer.
-        if (classExists("org.apache.kafka.server.config.DynamicBrokerConfig")) {
-            // Kafka 4.3.0+
-            try {
-                Class<?> clazz = Class.forName("org.apache.kafka.server.config.DynamicBrokerConfig");
-                Method method = clazz.getDeclaredMethod("dynamicConfigUpdateModes");
-                return (Map<String, String>) method.invoke(null);
-            } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {
-                throw new RuntimeException("Failed to get dynamic config update modes", e);
-            }
-        } else {
-            // Kafka versions older than 4.3.0
-            try {
-                Class<?> clazz = Class.forName("kafka.server.DynamicBrokerConfig$");
-                Field moduleField = clazz.getDeclaredField("MODULE$");
-                Object moduleInstance = moduleField.get(null);
-                Method method = clazz.getDeclaredMethod("dynamicConfigUpdateModes");
-                return (Map<String, String>) method.invoke(moduleInstance);
-            } catch (ClassNotFoundException | NoSuchFieldException | IllegalAccessException | NoSuchMethodException | InvocationTargetException e) {
-                throw new RuntimeException("Failed to get dynamic config update modes", e);
-            }
+        try {
+            Class<?> clazz = Class.forName("org.apache.kafka.server.config.DynamicBrokerConfig");
+            Method method = clazz.getDeclaredMethod("dynamicConfigUpdateModes");
+            return (Map<String, String>) method.invoke(null);
+        } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException | InvocationTargetException e) {
+            throw new RuntimeException("Failed to get dynamic config update modes", e);
         }
     }
 

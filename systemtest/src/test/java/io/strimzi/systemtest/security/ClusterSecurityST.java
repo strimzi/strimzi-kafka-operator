@@ -19,10 +19,12 @@ import io.strimzi.api.kafka.model.kafka.KafkaBuilder;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityAuthenticationType;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityEncryptionType;
+import io.strimzi.api.kafka.model.kafka.exporter.KafkaExporterResources;
+import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListenerBuilder;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceState;
-import io.strimzi.kafka.config.model.Scope;
+import io.strimzi.api.kafka.model.user.acl.StrimziAclOperation;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.systemtest.AbstractST;
@@ -31,6 +33,9 @@ import io.strimzi.systemtest.annotations.RequiresSharedNamespace;
 import io.strimzi.systemtest.docs.TestDocsLabels;
 import io.strimzi.systemtest.enums.CustomResourceStatus;
 import io.strimzi.systemtest.kafkaclients.ClientsAuthentication;
+import io.strimzi.systemtest.metrics.ExtraMetricsMetricsComponent;
+import io.strimzi.systemtest.metrics.KafkaExporterMetricsComponent;
+import io.strimzi.systemtest.performance.gather.collectors.BaseMetricsCollector;
 import io.strimzi.systemtest.resources.CrdClients;
 import io.strimzi.systemtest.resources.operator.SetupClusterOperator;
 import io.strimzi.systemtest.storage.TestStorage;
@@ -44,8 +49,10 @@ import io.strimzi.systemtest.utils.ClientUtils;
 import io.strimzi.systemtest.utils.RollingUpdateUtils;
 import io.strimzi.systemtest.utils.kafkaUtils.KafkaRebalanceUtils;
 import io.strimzi.systemtest.utils.kafkaUtils.KafkaUtils;
+import io.strimzi.systemtest.utils.kubeUtils.controllers.DeploymentUtils;
 import io.strimzi.systemtest.utils.kubeUtils.objects.PodUtils;
 import io.strimzi.systemtest.utils.specific.ClusterSecuritySTUtils;
+import io.strimzi.systemtest.utils.specific.MetricsUtils;
 import io.strimzi.testclients.clients.kafka.KafkaProducerConsumer;
 import io.strimzi.testclients.clients.kafka.KafkaProducerConsumerBuilder;
 import org.junit.jupiter.api.BeforeAll;
@@ -98,7 +105,9 @@ class ClusterSecurityST extends AbstractST {
     @TestDoc(
         description = @Desc("Test a Kafka cluster that uses different combinations of authentication and encryption for internal communication."),
         steps = {
-            @Step(value = "Deploy Kafka with specified encryption and authentication (including Entity Operator and Cruise Control).", expected = "The cluster is ready with the requested security configuration."),
+            @Step(value = "Deploy Kafka with specified encryption and authentication (including Entity Operator, Cruise Control, Kafka Exporter and Extra Metrics).", expected = "The cluster is ready with the requested security configuration."),
+            @Step(value = "Verify that Kafka Exporter connects to Kafka using the requested security configuration.", expected = "The Kafka Exporter Deployment is ready and Kafka Exporter reports the Kafka brokers."),
+            @Step(value = "Verify that Extra Metrics connects to Kafka using the requested security configuration.", expected = "The Extra Metrics Deployment is ready and Extra Metrics reports a successful collection from Kafka."),
             @Step(value = "Create a TLS user with ACLs and send and consume messages over mTLS.", expected = "The messages are authorized, sent, and consumed successfully."),
             @Step(value = "Change dynamic Kafka configuration.", expected = "The configuration is applied without rolling the Kafka pods."),
             @Step(value = "Change read-only Kafka configuration.", expected = "The Kafka controllers and brokers roll and remain functional."),
@@ -126,9 +135,16 @@ class ClusterSecurityST extends AbstractST {
                             .addToAnnotations(ClusterSecuritySTUtils.INTERNAL_CLUSTER_SECURITY_ANNOTATION, ClusterSecuritySTUtils.clusterSecurityAnnotation(encryption, authentication))
                         .endMetadata()
                         .editSpec()
+                            .withNewExtraMetrics()
+                                .withNewPrometheusEndpoint()
+                                .endPrometheusEndpoint()
+                            .endExtraMetrics()
+                            .withNewKafkaExporter()
+                            .endKafkaExporter()
                             .editKafka()
                                 .withNewKafkaAuthorizationSimple()
-                                    .withSuperUsers("ANONYMOUS") // Required for the scraper pod => tracked in https://github.com/strimzi/strimzi-kafka-operator/issues/13112
+                                    // Internal components use the anonymous principal when internal authentication is disabled.
+                                    .withSuperUsers(authentication == ClusterSecurityAuthenticationType.NONE ? List.of("ANONYMOUS") : List.of())
                                 .endKafkaAuthorizationSimple()
                                 .withListeners(
                                     new GenericKafkaListenerBuilder()
@@ -147,16 +163,44 @@ class ClusterSecurityST extends AbstractST {
                                         .build())
                             .endKafka()
                         .endSpec()
-                        .build(),
-                ScraperTemplates.scraperPod(testStorage.getNamespaceName(), testStorage.getScraperName()).build()
-        );
+                        .build());
         KubeResourceManager.get().createResourceWithWait(
+                KafkaUserTemplates.tlsUser(testStorage.getNamespaceName(), testStorage.getScraperName(), testStorage.getClusterName())
+                    .editSpec()
+                        .withNewKafkaUserAuthorizationSimple()
+                            .addNewAcl()
+                                .withNewAclRuleClusterResource().endAclRuleClusterResource()
+                                .withOperations(StrimziAclOperation.DESCRIBECONFIGS)
+                            .endAcl()
+                        .endKafkaUserAuthorizationSimple()
+                    .endSpec().build(),
                 KafkaUserTemplates.tlsUserWithAuthorization(testStorage).build(),
                 KafkaTopicTemplates.topic(testStorage.getNamespaceName(), testStorage.getTopicName(), testStorage.getClusterName(), 3, 3, 2).build()
         );
+        KubeResourceManager.get().createResourceWithWait(ScraperTemplates.tlsScraperPod(testStorage.getNamespaceName(),
+                testStorage.getScraperName(), testStorage.getClusterName(), testStorage.getScraperName()).build());
 
         // Assert security status
         ClusterSecuritySTUtils.assertClusterSecurityStatus(testStorage, encryption, authentication);
+
+        // Kafka Exporter reports the brokers only when it successfully connects to Kafka
+        DeploymentUtils.waitForDeploymentAndPodsReady(testStorage.getNamespaceName(), KafkaExporterResources.componentName(testStorage.getClusterName()), 1);
+        BaseMetricsCollector kafkaExporterCollector = new BaseMetricsCollector.Builder()
+            .withScraperPodName(PodUtils.getPodNameByPrefix(testStorage.getNamespaceName(), testStorage.getScraperName()))
+            .withNamespaceName(testStorage.getNamespaceName())
+            .withComponent(KafkaExporterMetricsComponent.create(testStorage.getNamespaceName(), testStorage.getClusterName()))
+            .build();
+        MetricsUtils.assertMetricValue(kafkaExporterCollector, "kafka_brokers", BROKER_REPLICAS);
+
+        // Extra Metrics is Ready as soon as its HTTP server is up. Only a successful collection from Kafka verifies the whole
+        // security setup (config provider, Role, certificates, token)
+        DeploymentUtils.waitForDeploymentAndPodsReady(testStorage.getNamespaceName(), ExtraMetricsResources.componentName(testStorage.getClusterName()), 1);
+        BaseMetricsCollector extraMetricsCollector = new BaseMetricsCollector.Builder()
+            .withScraperPodName(PodUtils.getPodNameByPrefix(testStorage.getNamespaceName(), testStorage.getScraperName()))
+            .withNamespaceName(testStorage.getNamespaceName())
+            .withComponent(ExtraMetricsMetricsComponent.create(testStorage.getNamespaceName(), testStorage.getClusterName()))
+            .build();
+        MetricsUtils.waitForExtraMetricsSuccessfulCollection(extraMetricsCollector);
 
         // Test message producing and consuming
         KafkaProducerConsumer clients = new KafkaProducerConsumerBuilder()
@@ -181,9 +225,10 @@ class ClusterSecurityST extends AbstractST {
                 "log.message.timestamp.type", "LogAppendTime");
         assertThat(KafkaUtils.verifyCrDynamicConfiguration(testStorage.getNamespaceName(), testStorage.getClusterName(),
                 "log.message.timestamp.type", "LogAppendTime"), is(true));
-        assertThat(KafkaUtils.verifyPodDynamicConfiguration(testStorage.getNamespaceName(), testStorage.getClusterName(),
-                PodUtils.getPodNameByPrefix(testStorage.getNamespaceName(), testStorage.getScraperName()), Scope.CLUSTER_WIDE.toString(),
-                "log.message.timestamp.type", "LogAppendTime"), is(true));
+        KafkaUtils.waitForClusterWideConfiguration(testStorage.getNamespaceName(),
+                PodUtils.getPodNameByPrefix(testStorage.getNamespaceName(), testStorage.getScraperName()),
+                KafkaResources.tlsBootstrapAddress(testStorage.getClusterName()), "log.message.timestamp.type", "LogAppendTime",
+                "--command-config", ScraperTemplates.TLS_CLIENT_CONFIG);
         assertThat("Controller pods rolled after a dynamic configuration update",
                 PodUtils.podSnapshot(testStorage.getNamespaceName(), testStorage.getControllerSelector()), is(controllerPods));
         assertThat("Broker pods rolled after a dynamic configuration update",

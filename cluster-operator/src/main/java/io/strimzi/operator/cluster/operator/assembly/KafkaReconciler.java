@@ -38,6 +38,7 @@ import io.strimzi.operator.cluster.model.ImagePullPolicy;
 import io.strimzi.operator.cluster.model.KafkaCluster;
 import io.strimzi.operator.cluster.model.KafkaConfiguration;
 import io.strimzi.operator.cluster.model.KafkaPool;
+import io.strimzi.operator.cluster.model.KafkaVersion;
 import io.strimzi.operator.cluster.model.ListenersUtils;
 import io.strimzi.operator.cluster.model.MetricsAndLogging;
 import io.strimzi.operator.cluster.model.NodeRef;
@@ -77,11 +78,11 @@ import io.strimzi.operator.common.ca.Ca;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.NodeUtils;
 import io.strimzi.operator.common.model.StatusDiff;
+import io.strimzi.operator.common.model.StatusUtils;
 import io.strimzi.operator.common.operator.resource.ReconcileResult;
 import io.strimzi.operator.common.operator.resource.kubernetes.CrdOperator;
 import io.strimzi.operator.common.operator.resource.kubernetes.SecretOperator;
 import io.vertx.core.Future;
-import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.common.KafkaException;
@@ -268,22 +269,21 @@ public class KafkaReconciler {
                 .compose(i -> scaleDown())
                 .compose(i -> updateNodePoolStatuses(kafkaStatus))
                 .compose(i -> listeners())
-                .compose(i -> certificateSecrets(clock))
+                .compose(i -> certificateSecrets(clock, kafkaStatus))
                 .compose(i -> brokerConfigurationConfigMaps())
                 .compose(i -> jmxSecret())
                 .compose(i -> podDisruptionBudget())
                 .compose(i -> podSet())
                 .compose(podSetDiffs -> rollingUpdate(podSetDiffs)) // We pass the PodSet reconciliation result this way to avoid storing it in the instance
                 .compose(i -> podsReady())
-                .compose(i -> serviceEndpointsReady())
-                .compose(i -> headlessServiceEndpointsReady())
                 .compose(i -> clusterId(kafkaStatus))
                 .compose(i -> defaultKafkaQuotas())
-                .compose(i -> nodeUnregistration())
+                .compose(i -> brokerNodesUnregistration())
+                .compose(i -> controllerNodesUnregistration())
                 .compose(i -> metadataVersion(kafkaStatus))
                 .compose(i -> deletePersistentClaims())
                 .compose(i -> sharedKafkaConfigurationCleanup())
-                .compose(i -> deleteOldCertificateSecrets())
+                .compose(i -> deleteOldCertificateResources())
                 // This has to run after all possible rolling updates which might move the pods to different nodes
                 .compose(i -> nodePortExternalListenerStatus())
                 .compose(i -> updateKafkaStatus(kafkaStatus));
@@ -326,7 +326,7 @@ public class KafkaReconciler {
      * @return  Completes when the Cluster Operator identity have been created and stored in a record
      */
     protected Future<Void> initClusterOperatorIdentity() {
-        return ReconcilerUtils.coIdentity(reconciliation, secretOperator, kafka.securityContext())
+        return VertxUtil.toFuture(ReconcilerUtils.coIdentity(reconciliation, secretOperator, kafka.securityContext()))
                 .onSuccess(coIdentity -> this.coIdentity = coIdentity)
                 .mapEmpty();
     }
@@ -474,7 +474,7 @@ public class KafkaReconciler {
             Map<Integer, Map<String, String>> kafkaAdvertisedPorts,
             boolean allowReconfiguration
     ) {
-        return Future.fromCompletionStage(new KafkaRoller(
+        return VertxUtil.toFuture(new KafkaRoller(
                     reconciliation,
                     podOperator,
                     1_000,
@@ -553,16 +553,16 @@ public class KafkaReconciler {
     protected Future<Void> initClusterRoleBinding() {
         ClusterRoleBinding desired = kafka.generateClusterRoleBinding(reconciliation.namespace());
 
-        return ReconcilerUtils.withIgnoreRbacError(
+        return VertxUtil.toFuture(ReconcilerUtils.withIgnoreRbacError(
                 reconciliation,
-                VertxUtil.toFuture(clusterRoleBindingOperator
+                clusterRoleBindingOperator
                         .reconcile(
                                 reconciliation,
                                 KafkaResources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()),
                                 desired
-                        )),
+                        ),
                 desired
-        ).mapEmpty();
+        )).mapEmpty();
     }
 
     /**
@@ -773,7 +773,7 @@ public class KafkaReconciler {
      *
      * @return      Completes when the Secrets were successfully created, deleted or updated
      */
-    protected Future<Void> certificateSecrets(Clock clock) {
+    protected Future<Void> certificateSecrets(Clock clock, KafkaStatus kafkaStatus) {
         return VertxUtil.toFuture(secretOperator.listAsync(reconciliation.namespace(), kafka.getSelectorLabels().withStrimziComponentType(KafkaCluster.COMPONENT_TYPE)))
                 .compose(existingSecrets -> collectListenerCustomCerts()
                         .compose(customCertsData -> VertxUtil.toFuture(
@@ -800,7 +800,17 @@ public class KafkaReconciler {
                                 }
                             });
                             return updateCertificateSecrets(desiredCertSecrets);
-                        })).mapEmpty())
+                        }))
+                        .compose(i -> {
+                            if (clusterCa.hasUntrustedEndEntityCertificates()) {
+                                kafkaStatus.addCondition(StatusUtils.buildWarningCondition(
+                                        "CaKeyReplacement",
+                                        "End-entity certificates have been reissued with a new CA key, but the new CA key is not trusted by all pods. " +
+                                                "Update the user-provided CA certificate secret with the new CA certificate!"
+                                ));
+                            }
+                            return Future.succeededFuture();
+                        }))
                 .mapEmpty();
     }
 
@@ -818,7 +828,7 @@ public class KafkaReconciler {
         List<Future<Object>> futures = kafka.getListeners().stream()
                 .filter(l -> l.isTls() && l.getConfiguration() != null && l.getConfiguration().getBrokerCertChainAndKey() != null)
                 .map(l ->
-                        ReconcilerUtils.getCertificateAndKeyAsync(secretOperator, reconciliation.namespace(), l.getConfiguration().getBrokerCertChainAndKey())
+                        VertxUtil.toFuture(ReconcilerUtils.getCertificateAndKeyAsync(secretOperator, reconciliation.namespace(), l.getConfiguration().getBrokerCertChainAndKey()))
                                 .onSuccess(certAndKey -> customCertsData.putAll(CertSecretUtils.buildSecretData(ListenersUtils.identifier(l), certAndKey)))
                                 .mapEmpty()
                 ).toList();
@@ -827,16 +837,17 @@ public class KafkaReconciler {
     }
 
     /**
-     * Delete old certificate Secrets that are no longer needed.
+     * Delete old certificate resources that are no longer needed.
      *
-     * @return Future that completes when the Secrets have been deleted.
+     * @return Future that completes when the resources have been deleted.
      */
-    protected Future<Void> deleteOldCertificateSecrets() {
+    protected Future<Void> deleteOldCertificateResources() {
         List<Future<Void>> deleteFutures = secretsToDelete.stream()
-                .map(secretName -> {
-                    LOGGER.debugCr(reconciliation, "Deleting old Secret {}/{} that is no longer used.", reconciliation.namespace(), secretName);
-                    return VertxUtil.toFuture(secretOperator.deleteAsync(reconciliation, reconciliation.namespace(), secretName, false));
-                }).toList();
+                .map(secretName -> VertxUtil.toFuture(clusterCa.cleanupEndEntityCert(secretName)
+                        .thenCompose(i -> {
+                            LOGGER.debugCr(reconciliation, "Deleting old Secret {}/{} that is no longer used.", reconciliation.namespace(), secretName);
+                            return secretOperator.deleteAsync(reconciliation, reconciliation.namespace(), secretName, false);
+                        }))).toList();
         return Future.join(deleteFutures).mapEmpty();
     }
 
@@ -873,7 +884,7 @@ public class KafkaReconciler {
      * @return  Completes when the JMX secret is successfully created or updated
      */
     protected Future<Void> jmxSecret() {
-        return ReconcilerUtils.reconcileJmxSecret(reconciliation, secretOperator, kafka);
+        return VertxUtil.toFuture(ReconcilerUtils.reconcileJmxSecret(reconciliation, secretOperator, kafka));
     }
 
     /**
@@ -942,13 +953,13 @@ public class KafkaReconciler {
      * @return  Future that completes when all the new nodes are ready
      */
     private Future<Void> waitForNewNodes() {
-        return ReconcilerUtils
+        return VertxUtil.toFuture(ReconcilerUtils
                 .podsReady(
                         reconciliation,
                         podOperator,
                         operationTimeoutMs,
                         kafka.addedNodes().stream().map(NodeRef::podName).toList()
-                );
+                ));
     }
 
     /**
@@ -982,31 +993,13 @@ public class KafkaReconciler {
      * @return  Future which completes when all Kafka pods are ready
      */
     protected Future<Void> podsReady() {
-        return ReconcilerUtils
+        return VertxUtil.toFuture(ReconcilerUtils
                 .podsReady(
                         reconciliation,
                         podOperator,
                         operationTimeoutMs,
                         kafka.nodes().stream().map(node -> node.podName()).toList()
-                );
-    }
-
-    /**
-     * Waits for readiness of the endpoints of the clients service
-     *
-     * @return  Future which completes when the endpoints are ready
-     */
-    protected Future<Void> serviceEndpointsReady() {
-        return VertxUtil.toFuture(serviceOperator.endpointReadiness(reconciliation, reconciliation.namespace(), KafkaResources.bootstrapServiceName(reconciliation.name()), 1_000, operationTimeoutMs));
-    }
-
-    /**
-     * Waits for readiness of the endpoints of the headless service
-     *
-     * @return  Future which completes when the endpoints are ready
-     */
-    protected Future<Void> headlessServiceEndpointsReady() {
-        return VertxUtil.toFuture(serviceOperator.endpointReadiness(reconciliation, reconciliation.namespace(), KafkaResources.brokersServiceName(reconciliation.name()), 1_000, operationTimeoutMs));
+                ));
     }
 
     /**
@@ -1051,56 +1044,27 @@ public class KafkaReconciler {
     }
 
     /**
-     * Unregisters the KRaft nodes that were removed from the Kafka cluster
+     * Unregisters the KRaft broker nodes that were removed from the Kafka cluster
      *
-     * @return  Future which completes when the nodes removed from the Kafka cluster are unregistered
+     * @return  Future which completes when the broker nodes removed from the Kafka cluster are unregistered
      */
-    protected Future<Void> nodeUnregistration() {
-        List<Integer> currentBrokerIds = kafka.brokerNodes().stream().map(NodeRef::nodeId).sorted().toList();
-        Promise<Void> unregistrationPromise = Promise.promise();
+    protected Future<Void> brokerNodesUnregistration() {
+        return VertxUtil.toFuture(KafkaNodeUnregistration.unregisterBrokerNodes(reconciliation, adminClientProvider, coIdentity.trustSet(), coIdentity.authIdentity(), kafka.brokerNodes()));
+    }
 
-        Future.fromCompletionStage(KafkaNodeUnregistration.listRegisteredBrokerNodes(reconciliation, adminClientProvider, coIdentity.trustSet(), coIdentity.authIdentity(), true))
-                .onSuccess(registeredBrokerNodes -> {
+    /**
+     * Unregisters the KRaft controllers that were removed from the Kafka cluster
+     *
+     * @return  Future which completes when the controller unregistration is done (or skipped)
+     */
+    protected Future<Void> controllerNodesUnregistration() {
+        if (KafkaVersion.compareVersions(kafka.getKafkaVersion().version(), "4.4.0") < 0) {
+            // The UNREGISTER_CONTROLLER Kafka Admin API was introduced in Kafka 4.4.0
+            LOGGER.debugCr(reconciliation, "Skipping controller unregistration: Kafka {} does not support the UNREGISTER_CONTROLLER Admin API (requires 4.4.0+)", kafka.getKafkaVersion().version());
+            return Future.succeededFuture();
+        }
 
-                    // all current registered broker nodes (fenced or not)
-                    @SuppressWarnings("checkstyle:NoFullyQualifiedClassNames") // Fully qualified class name used due to a name conflict
-                    List<Integer> registeredBrokersIds = registeredBrokerNodes.stream()
-                            .map(org.apache.kafka.common.Node::id)
-                            .toList();
-
-                    LOGGER.debugCr(reconciliation, "Nodes unregistration: currentBrokerIds = {}, registeredBrokersIds = {}",
-                            currentBrokerIds, registeredBrokersIds);
-
-                    Set<Integer> brokersIdsToUnregister = new HashSet<>(registeredBrokersIds);
-                    brokersIdsToUnregister.removeAll(currentBrokerIds);
-
-                    if (!brokersIdsToUnregister.isEmpty()) {
-                        LOGGER.infoCr(reconciliation, "Kafka nodes {} were removed from the Kafka cluster and will be unregistered", brokersIdsToUnregister);
-
-                        Future.fromCompletionStage(KafkaNodeUnregistration.unregisterBrokerNodes(reconciliation, adminClientProvider, coIdentity.trustSet(), coIdentity.authIdentity(), brokersIdsToUnregister))
-                                .onComplete(res -> {
-                                    if (res.succeeded()) {
-                                        LOGGER.infoCr(reconciliation, "Kafka nodes {} were successfully unregistered from the Kafka cluster", brokersIdsToUnregister);
-                                    } else {
-                                        // unregistration failed, we will retry on next reconciliation
-                                        LOGGER.warnCr(reconciliation, "Failed to unregister Kafka nodes {} from the Kafka cluster", brokersIdsToUnregister);
-                                    }
-
-                                    // We complete the promise with success even if the unregistration failed as we do not want to
-                                    // fail the reconciliation.
-                                    unregistrationPromise.complete();
-                                });
-                    } else {
-                        unregistrationPromise.complete();
-                    }
-                })
-                .onFailure(throwable -> {
-                    // listing broker nodes failed, we will retry on next reconciliation
-                    LOGGER.warnCr(reconciliation, "Failed to list Kafka nodes from the Kafka cluster", throwable);
-                    unregistrationPromise.complete();
-                });
-
-        return unregistrationPromise.future();
+        return VertxUtil.toFuture(KafkaNodeUnregistration.unregisterControllerNodes(reconciliation, adminClientProvider, coIdentity.trustSet(), coIdentity.authIdentity(), kafka.controllerNodes()));
     }
 
     /**
@@ -1228,11 +1192,12 @@ public class KafkaReconciler {
                                 statusAddresses.add(address);
                             }
 
-                            ListenerStatus ls = listenerReconciliationResults.listenerStatuses
-                                    .stream()
-                                    .filter(listenerStatus -> listener.getName().equals(listenerStatus.getName()))
-                                    .findFirst()
-                                    .orElseThrow(() -> new RuntimeException("Status for listener " + listener.getName() + " not found"));
+                            ListenerStatus ls = listenerReconciliationResults.listenerStatuses.get(listener.getName());
+
+                            if (ls == null) {
+                                throw new RuntimeException("Status for listener " + listener.getName() + " not found");
+                            }
+
                             ls.setAddresses(new ArrayList<>(statusAddresses));
                         }
 
@@ -1252,7 +1217,7 @@ public class KafkaReconciler {
      * @return  Future that completes once the status is updated
      */
     /* test */ Future<Void> updateKafkaStatus(KafkaStatus kafkaStatus) {
-        kafkaStatus.setListeners(listenerReconciliationResults.listenerStatuses);
+        kafkaStatus.setListeners(new ArrayList<>(listenerReconciliationResults.listenerStatuses.values()));
         kafkaStatus.setKafkaVersion(kafka.getKafkaVersion().version());
 
         return Future.succeededFuture();

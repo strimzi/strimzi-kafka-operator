@@ -5,7 +5,7 @@
 // assembly-config.adoc
 
 [id='con-kafka-exporter-{context}']
-= Capturing consumer lag metrics
+= Capturing consumer lag metrics with Kafka Exporter
 
 [role="_abstract"]
 Capture consumer group lag metrics to monitor whether consumers are keeping up with message production.
@@ -24,7 +24,13 @@ Enable Kafka Exporter by adding a `kafkaExporter` section to the `Kafka` custom 
 
 [source,yaml,subs="+attributes"]
 ----
+apiVersion: {KafkaApiVersion}
+kind: Kafka
+metadata:
+  name: my-cluster
 spec:
+  kafka:
+    # ...
   # Kafka Exporter (optional)
   kafkaExporter:
     # Configuration for metrics selection and exposure
@@ -32,4 +38,4 @@ spec:
 ----
 
 For configuration details, metrics, and dashboards, see
-xref:con-metrics-kafka-exporter-lag-{context}[Consumer lag monitoring].
+xref:con-metrics-consumer-lag-{context}[Consumer lag monitoring].

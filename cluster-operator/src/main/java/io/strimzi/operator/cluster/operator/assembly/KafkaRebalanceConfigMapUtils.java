@@ -7,9 +7,9 @@ package io.strimzi.operator.cluster.operator.assembly;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceState;
 import io.strimzi.api.kafka.model.rebalance.KafkaRebalanceStatus;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlApi;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.ExecutorStatus;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
+import io.strimzi.operator.common.cruisecontrol.ExecutorStatus;
 import io.vertx.core.Future;
 
 import java.time.Instant;
@@ -125,9 +125,12 @@ public class KafkaRebalanceConfigMapUtils {
         KafkaRebalanceState state = KafkaRebalanceUtils.rebalanceState(status);
         if (state == KafkaRebalanceState.Rebalancing) {
             return Future.fromCompletionStage(
-                    apiClient.getCruiseControlState(reconciliation, host, port, false))
+                    apiClient.getCruiseControlState(reconciliation, host, port, false, null))
                     .compose(response -> {
                         ExecutorStatus executorStatus = response.getExecutorStatus();
+                        if (executorStatus == null) {
+                            throw new IllegalStateException("ExecutorState missing from Cruise Control state response");
+                        }
                         if (executorStatus.isInProgressState()) {
                             // We can only estimate the rate of partition movement once some data has been moved.
                             if (executorStatus.getFinishedDataMovement() > 0) {

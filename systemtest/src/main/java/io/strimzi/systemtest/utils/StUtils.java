@@ -4,11 +4,6 @@
  */
 package io.strimzi.systemtest.utils;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import io.fabric8.kubernetes.api.model.Affinity;
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.Event;
@@ -30,6 +25,7 @@ import io.strimzi.systemtest.resources.crd.KafkaComponents;
 import io.strimzi.systemtest.utils.kubeUtils.controllers.StrimziPodSetUtils;
 import io.strimzi.systemtest.utils.kubeUtils.objects.PodUtils;
 import io.strimzi.test.TestUtils;
+import io.strimzi.test.WaitException;
 import io.vertx.core.json.DecodeException;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
@@ -37,6 +33,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.ClassDescriptor;
 import org.junit.jupiter.api.extension.ExtensionContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.File;
 import java.io.IOException;
@@ -51,6 +52,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.StringTokenizer;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -96,15 +99,6 @@ public class StUtils {
         };
 
     private StUtils() { }
-
-    /**
-     * Method for check if test is allowed on specific testing environment
-     * @param envVariableForCheck environment variable which is specific for a specific environment
-     * @return true if test is allowed, false if not
-     */
-    public static boolean isAllowOnCurrentEnvironment(String envVariableForCheck) {
-        return System.getenv().get(envVariableForCheck) == null;
-    }
 
     /**
      * The method to configure docker image to use proper docker registry, docker org and docker tag.
@@ -269,18 +263,6 @@ public class StUtils {
     }
 
     /**
-     * Method for check if test is allowed on current Kubernetes version
-     * @param maxKubernetesVersion kubernetes version which test needs
-     * @return true if test is allowed, false if not
-     */
-    public static boolean isAllowedOnCurrentK8sVersion(String maxKubernetesVersion) {
-        if (maxKubernetesVersion.equals("latest")) {
-            return true;
-        }
-        return Double.parseDouble(getKubernetesClusterVersion()) < Double.parseDouble(maxKubernetesVersion);
-    }
-
-    /**
      * Method which return kubernetes version
      * @return kubernetes version
      */
@@ -324,40 +306,36 @@ public class StUtils {
      */
     public static String changeDeploymentConfiguration(String namespaceName, File deploymentFile, final String strimziFeatureGatesValue) {
         YAMLMapper mapper = new YAMLMapper();
-        try {
-            JsonNode node = mapper.readTree(deploymentFile);
-            // Change the docker org of the images in the 060-deployment.yaml
-            ObjectNode containerNode = (ObjectNode) node.at("/spec/template/spec/containers").get(0);
-            for (JsonNode envVar : containerNode.get("env")) {
-                String varName = envVar.get("name").textValue();
-                if (varName.matches("STRIMZI_NAMESPACE")) {
-                    // Replace all the default images with ones from the $DOCKER_ORG org and with the $DOCKER_TAG tag
-                    ((ObjectNode) envVar).remove("valueFrom");
-                    ((ObjectNode) envVar).put("value", namespaceName);
-                }
-
-                if (varName.matches("STRIMZI_LOG_LEVEL")) {
-                    ((ObjectNode) envVar).put("value", Environment.STRIMZI_LOG_LEVEL);
-                }
+        JsonNode node = mapper.readTree(deploymentFile);
+        // Change the docker org of the images in the 060-deployment.yaml
+        ObjectNode containerNode = (ObjectNode) node.at("/spec/template/spec/containers").get(0);
+        for (JsonNode envVar : containerNode.get("env")) {
+            String varName = envVar.get("name").stringValue();
+            if (varName.matches("STRIMZI_NAMESPACE")) {
+                // Replace all the default images with ones from the $DOCKER_ORG org and with the $DOCKER_TAG tag
+                ((ObjectNode) envVar).remove("valueFrom");
+                ((ObjectNode) envVar).put("value", namespaceName);
             }
 
-            // Change image pull policy
-            ObjectMapper objectMapper = new ObjectMapper();
-            ObjectNode imagePulPolicyEnvVar = objectMapper.createObjectNode();
-            imagePulPolicyEnvVar.put("name", "STRIMZI_IMAGE_PULL_POLICY");
-            imagePulPolicyEnvVar.put("value", Environment.COMPONENTS_IMAGE_PULL_POLICY);
-
-            if (strimziFeatureGatesValue != null && !strimziFeatureGatesValue.isEmpty()) {
-                ObjectNode strimziFeatureGates =  new ObjectMapper().createObjectNode();
-                strimziFeatureGates.put("name", "STRIMZI_FEATURE_GATES");
-                strimziFeatureGates.put("value", strimziFeatureGatesValue);
-                ((ArrayNode) containerNode.get("env")).add(strimziFeatureGates);
+            if (varName.matches("STRIMZI_LOG_LEVEL")) {
+                ((ObjectNode) envVar).put("value", Environment.STRIMZI_LOG_LEVEL);
             }
-            ((ArrayNode) containerNode.get("env")).add(imagePulPolicyEnvVar);
-            return mapper.writeValueAsString(node);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
         }
+
+        // Change image pull policy
+        ObjectMapper objectMapper = new ObjectMapper();
+        ObjectNode imagePulPolicyEnvVar = objectMapper.createObjectNode();
+        imagePulPolicyEnvVar.put("name", "STRIMZI_IMAGE_PULL_POLICY");
+        imagePulPolicyEnvVar.put("value", Environment.COMPONENTS_IMAGE_PULL_POLICY);
+
+        if (strimziFeatureGatesValue != null && !strimziFeatureGatesValue.isEmpty()) {
+            ObjectNode strimziFeatureGates =  new ObjectMapper().createObjectNode();
+            strimziFeatureGates.put("name", "STRIMZI_FEATURE_GATES");
+            strimziFeatureGates.put("value", strimziFeatureGatesValue);
+            ((ArrayNode) containerNode.get("env")).add(strimziFeatureGates);
+        }
+        ((ArrayNode) containerNode.get("env")).add(imagePulPolicyEnvVar);
+        return mapper.writeValueAsString(node);
     }
 
     public static String getLineFromPodContainer(String namespaceName, String podName, String containerName, String filePath, String grepString) {
@@ -584,17 +562,13 @@ public class StUtils {
      */
     public static String changeRoleBindingSubject(File roleBindingFile, String namespace) {
         YAMLMapper mapper = new YAMLMapper();
-        try {
-            JsonNode node = mapper.readTree(roleBindingFile);
-            ArrayNode subjects = (ArrayNode) node.get("subjects");
-            ObjectNode subject = (ObjectNode) subjects.get(0);
-            subject.put("kind", "ServiceAccount")
-                .put("name", "strimzi-cluster-operator")
-                .put("namespace", namespace);
-            return mapper.writeValueAsString(node);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
+        JsonNode node = mapper.readTree(roleBindingFile);
+        ArrayNode subjects = (ArrayNode) node.get("subjects");
+        ObjectNode subject = (ObjectNode) subjects.get(0);
+        subject.put("kind", "ServiceAccount")
+            .put("name", "strimzi-cluster-operator")
+            .put("namespace", namespace);
+        return mapper.writeValueAsString(node);
     }
 
     /**
@@ -655,5 +629,28 @@ public class StUtils {
                 return event.getInvolvedObject().getUid().equals(resourceUid);
             })
             .collect(Collectors.toList());
+    }
+
+    /**
+     * Verifies that a condition remains satisfied (true) for the specified duration.
+     * Polls the supplier at regular intervals and fails fast if the condition becomes false at any point.
+     * This is useful for checking stable state over time, such as ensuring no flapping or repeated triggers.
+     *
+     * @param message descriptive message for logging and error reporting
+     * @param durationMs duration in milliseconds for which the condition must remain true
+     * @param sup the boolean supplier that evaluates the condition
+     * @throws WaitException if the condition becomes false before the duration elapses
+     */
+    public static void ensureStableFor(String message, final long durationMs, final BooleanSupplier sup) {
+        LOGGER.info("Verifying that {} stays satisfied for {} ms", message, durationMs);
+        final long deadline = System.currentTimeMillis() + durationMs;
+
+        while (System.currentTimeMillis() < deadline) {
+            if (!sup.getAsBoolean()) {
+                throw new WaitException("'" + message + "' stopped being satisfied "
+                        + (durationMs - (deadline - System.currentTimeMillis())) + " ms after the start");
+            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(TestConstants.GLOBAL_POLL_INTERVAL));
+        }
     }
 }

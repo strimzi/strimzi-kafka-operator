@@ -59,6 +59,24 @@ public class DiskCapacity {
     }
 
     /**
+     * Extracts the raw size declaration from a supported storage type.
+     *
+     * @param storage Storage configuration for Kafka cluster.
+     *
+     * @return The size declaration as a String, or {@code null} when the storage type does not define one (such as an
+     *         ephemeral volume without a size limit). The {@code null} case is handled by {@link #getSizeInMiB(String)},
+     *         which falls back to the default capacity.
+     */
+    private static String sizeForVolume(Storage storage) {
+        return switch (storage) {
+            case PersistentClaimStorage ps -> ps.getSize();
+            case EphemeralStorage es -> es.getSizeLimit();
+            case null -> throw new IllegalStateException("The storage declaration is missing");
+            default -> throw new IllegalStateException("The declared storage '" + storage.getType() + "' is not supported");
+        };
+    }
+
+    /**
      * Generate JBOD disk capacity configuration for a broker using the supplied storage configuration.
      *
      * @param storage Storage configuration for Kafka cluster.
@@ -67,20 +85,13 @@ public class DiskCapacity {
      * @return Disk capacity configuration value for broker brokerId.
      */
     private Map<String, String> generateJbodDiskConfig(Storage storage, int brokerId) {
-        String size = "";
         Map<String, String> diskConfig = new HashMap<>();
 
         for (SingleVolumeStorage volume : ((JbodStorage) storage).getVolumes()) {
             String name = VolumeUtils.createVolumePrefix(volume.getId(), true);
             String path = KAFKA_MOUNT_PATH + "/" + name + "/" + KAFKA_LOG_DIR + brokerId;
 
-            if (volume instanceof PersistentClaimStorage ps) {
-                size = ps.getSize();
-            } else if (volume instanceof EphemeralStorage es) {
-                size = es.getSizeLimit();
-            }
-
-            diskConfig.put(path, String.valueOf(getSizeInMiB(size)));
+            diskConfig.put(path, getSizeInMiB(sizeForVolume(volume)));
         }
 
         return diskConfig;
@@ -94,25 +105,7 @@ public class DiskCapacity {
      * @return Disk capacity configuration value for broker.
      */
     private static Map<String, String> generateNonJbodDiskConfig(Storage storage) {
-        String size;
-
-        if (storage instanceof PersistentClaimStorage) {
-            size = getSizeInMiB(((PersistentClaimStorage) storage).getSize());
-        } else if (storage instanceof EphemeralStorage es) {
-
-            if (es.getSizeLimit() != null) {
-                size = getSizeInMiB(es.getSizeLimit());
-            } else {
-                size = DEFAULT_DISK_CAPACITY_IN_MIB;
-            }
-
-        } else if (storage == null) {
-            throw new IllegalStateException("The storage declaration is missing");
-        } else {
-            throw new IllegalStateException("The declared storage '" + storage.getType() + "' is not supported");
-        }
-
-        return Map.of(SINGLE_DISK, size);
+        return Map.of(SINGLE_DISK, getSizeInMiB(sizeForVolume(storage)));
     }
 
     /**

@@ -43,10 +43,16 @@ Please let us know by adding your company name and, if you want, a description o
     * Strimzi is used to deploy and manage Kafka for the Observatory Control System and the telemetry and metrics infrastructure that supports the Rubin Science Platform.
 * [REWE digital GmbH](https://www.rewe-digital.com/)
     * Use Strimzi to operate cloud native data streaming platform (Kafka, Connect, MirrorMaker2, KafkaBridge)
-* [smaXtec] (https://www.smaxtec.com/en/)
+* [smaXtec](https://www.smaxtec.com/en/)
     * Use Strimzi to deploy and manage multiple Kafka clusters and MirrorMaker2 instances.
 * [Moniepoint](https://moniepoint.com/)
     * Use Strimzi to run Kafka and Kafka Connect on Kubernetes for CDC pipelines, database replication, and event messaging.
+* [Wordfully](https://wordfully.ai)
+* [Klarrio](https://klarrio.com/)
+    * Use Strimzi to deploy Kafka on multi-tenant streaming data platforms.  
+* [Amavie](https://amavie.ai/)
+    * Use Strimzi to run Apache Kafka in KRaft mode on GKE for the domain events, notifications and real-time chat updates of an AI character app.
+* [Oreon IT](https://www.oreonit.com/)
 * [BlaBlaCar](https://www.blablacar.com/)
 
 ### Vendors

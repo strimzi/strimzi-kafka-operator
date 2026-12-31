@@ -4,6 +4,7 @@
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13184/badge)](https://www.bestpractices.dev/projects/13184)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/strimzi/strimzi-kafka-operator/badge)](https://scorecard.dev/viewer/?uri=github.com/strimzi/strimzi-kafka-operator)
+[![OSPS Baseline](https://github.com/strimzi/strimzi-kafka-operator/actions/workflows/osps-baseline.yml/badge.svg?branch=main)](https://grc.store/targets/strimzi/strimzi-kafka-operator)
 [![Build Status](https://github.com/strimzi/strimzi-kafka-operator/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/strimzi/strimzi-kafka-operator/actions/workflows/build.yml?query=branch%3Amain)
 [![GitHub release](https://img.shields.io/github/release/strimzi/strimzi-kafka-operator.svg)](https://github.com/strimzi/strimzi-kafka-operator/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](http://www.apache.org/licenses/LICENSE-2.0)
@@ -173,3 +174,42 @@ Strimzi is a <a href="http://cncf.io">Cloud Native Computing Foundation</a> incu
 [kafka]: https://kafka.apache.org "Apache Kafka"
 [k8s]: https://kubernetes.io/ "Kubernetes"
 [os]: https://www.openshift.com/ "OpenShift"
+
+## Artifact attestations
+
+Strimzi release archives, container images and the Helm Chart are published with [GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) containing [SLSA build provenance](https://slsa.dev/provenance/v1) and, for container images, an [SPDX](https://spdx.dev/) SBOM.
+The attestations are signed keylessly with [Sigstore](https://www.sigstore.dev/) using the GitHub Actions OIDC identity, so no public key is needed to verify them.
+They are created by the shared [Strimzi GitHub Actions](https://github.com/strimzi/github-actions) workflows, so the `--signer-repo strimzi/github-actions` option is required when verifying them.
+You can verify them with the [GitHub CLI](https://cli.github.com/).
+
+To verify a release archive downloaded from the GitHub release page:
+
+```
+gh attestation verify strimzi-<version>.tar.gz --repo strimzi/strimzi-kafka-operator --signer-repo strimzi/github-actions
+```
+
+Each GitHub release also contains the attestation bundle `release-<version>.intoto.jsonl`.
+You can use it to verify the archive without querying the GitHub Attestation API:
+
+```
+gh attestation verify strimzi-<version>.tar.gz --bundle release-<version>.intoto.jsonl --repo strimzi/strimzi-kafka-operator --signer-repo strimzi/github-actions
+```
+
+Container images are attested per architecture, so use the architecture-specific tag (for example `-amd64`, `-arm64`, `-ppc64le` or `-s390x`) or its digest instead of the multi-architecture tag.
+To verify the build provenance of a container image:
+
+```
+gh attestation verify oci://quay.io/strimzi/operator:<version>-amd64 --repo strimzi/strimzi-kafka-operator --signer-repo strimzi/github-actions
+```
+
+To verify the SBOM attestation of a container image:
+
+```
+gh attestation verify oci://quay.io/strimzi/operator:<version>-amd64 --repo strimzi/strimzi-kafka-operator --signer-repo strimzi/github-actions --predicate-type https://spdx.dev/Document/v2.3
+```
+
+To verify the Helm Chart published as an OCI artifact:
+
+```
+gh attestation verify oci://quay.io/strimzi-helm/strimzi-kafka-operator:<version> --repo strimzi/strimzi-kafka-operator --signer-repo strimzi/github-actions
+```

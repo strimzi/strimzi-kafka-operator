@@ -20,10 +20,12 @@ This document gives a detailed breakdown of the various build processes and opti
    - [Build customization](#build-customization)
    - [Local build on Minikube](#local-build-on-minikube)
    - [Local build on Kind](#local-build-on-kind)
+   - [Cleaning up third party library conflicts](#cleaning-up-third-party-library-conflicts)
 - [Helm Chart](#helm-chart)
 - [Running system tests](#running-system-tests)
 - [DCO Signoff](#dco-signoff)
 - [Building container images for other platforms](#building-container-images-for-other-platforms)
+- [Dependency Management](#dependency-management)
 
 <!-- /TOC -->
 
@@ -53,6 +55,11 @@ To build this project you must first install several command line utilities and 
 - [`docker`](https://docs.docker.com/install/) - Docker command line client
 - [`shellcheck`](https://github.com/koalaman/shellcheck) - ShellCheck is a GPLv3 tool that gives warnings and
   suggestions for bash/sh shell scripts.
+- [`oras`](https://oras.land/) - OCI registry client, used to pull snapshot distributions from GHCR.
+    - Unlike the tools above this one is optional. A released versions are downloaded from its GitHub release with `curl`; only a `-SNAPSHOT` artifacts has no release to download from and is pulled from GHCR instead.
+    - Snapshots are pulled again on every build, because the snapshot tag is overwritten on every push to Sova `main`. Without `oras`, an existing zip in `docker-images/artifacts/binaries/` is used instead (with a warning that it may be outdated), so if you would rather not install it, put that zip there yourself.
+    - The GHCR package is public, so no `oras login` and no credentials are needed.
+    - Currently, it is required only for Sova snapshots
 
 In order to use `make` these all need to be available on your `$PATH`.
 
@@ -369,6 +376,15 @@ Dockerfile in the subdirectory named by `ALTERNATE_BASE`. For example, to build 
 use `ALTERNATE_BASE=alpine make docker_build`. Alternative docker images are an experimental feature not supported by
 the core Strimzi team.
 
+#### Building with a local Sova snapshot
+
+When developing against a local Sova build, you can build the Sova distribution zip in the Sova repository (`mvn clean package -DskipTests`) and pass `SOVA_DIST` when building the Kafka Docker image:
+
+```bash
+export SOVA_DIST=/path/to/sova/target/sova-0.1.0-SNAPSHOT-dist.zip
+make -C docker-images/kafka-based/kafka docker_build
+```
+
 ### Build customization
 
 The `make all` target can be used to trigger both the `docker_build` and the `docker_push` targets described above. This
@@ -480,6 +496,19 @@ Update `packaging/install/cluster-operator/060-Deployment-strimzi-cluster-operat
 registry. 
 Replace image references from `quay.io/strimzi/...` to `${DOCKER_REGISTRY}/strimzi/...`.
 
+### Cleaning up third party library conflicts
+
+After bumping a dependency in the Kafka third party libraries (for example the Metrics Reporter), the build can bundle duplicate library versions into the Kafka images.
+A full `make clean` fixes this, but it also deletes the downloaded Apache Kafka binaries, which are slow to download again for older versions.
+
+Use `clean_third_party_conflicts` instead.
+It clears only the third party libraries and combined artifacts, keeping the Kafka binaries in place:
+
+```
+make clean_third_party_conflicts
+make all
+```
+
 ## Helm Chart
 
 The `strimzi-kafka-operator` Helm Chart can be installed directly from its source.
@@ -553,3 +582,16 @@ Following steps are needed to add support for new Kafka releases:
 * Run `make all` to regenerate / update all files
 * Update the versions in `attributes.adoc` in `documentation/`
 * Update all example in `packaging/examples/`
+
+## Dependency Management
+
+Java dependency versions are managed through the `pom.xml` files and reviewed as part of the normal pull request process; any version change is visible in the diff and requires maintainer approval like any other change.
+Supported Apache Kafka versions are tracked explicitly in `kafka-versions.yaml`.
+
+Routine version bumps are not automated: Strimzi deliberately has no Dependabot version-update configuration and does not use Renovate.
+Large dependencies such as Kafka, fabric8, Netty, and Vert.x need coordinated changes across modules that have to be handled manually.
+
+Dependabot security updates are enabled, so GitHub opens a pull request when a dependency has a known vulnerability.
+Those pull requests are suggestions and go through the same review as any other change.
+
+Dependencies are continuously monitored for known vulnerabilities and license issues by [Snyk](https://snyk.io/test/github/strimzi/strimzi-kafka-operator) and [FOSSA](https://app.fossa.com/projects/git%2Bgithub.com%2Fstrimzi%2Fstrimzi-kafka-operator), which run on every push to `main` and as part of the release process, and by the [OSPS Baseline](../.github/workflows/osps-baseline.yml) scan, whose results are published to [grc.store](https://grc.store/targets/strimzi/strimzi-kafka-operator).

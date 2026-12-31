@@ -4,24 +4,25 @@
  */
 package io.strimzi.operator.cluster.model.clustersecurity.kafka;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.strimzi.api.kafka.model.kafka.Kafka;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurity;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityAuthenticationType;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityEncryptionType;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityStatus;
 import io.strimzi.api.kafka.model.kafka.clustersecurity.ClusterSecurityStatusBuilder;
+import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.ReconciliationLogger;
 import io.strimzi.operator.common.model.InvalidResourceException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Class that holds the security configuration of the Kafka cluster.
  */
 public class KafkaClusterSecurityContext {
     private static final ReconciliationLogger LOGGER = ReconciliationLogger.create(KafkaClusterSecurityContext.class);
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final JsonMapper JSON_MAPPER = new JsonMapper();
     private static final String INTERNAL_CLUSTER_SECURITY_ANNOTATION = "strimzi.io/internal-cluster-security";
 
     /**
@@ -49,10 +50,11 @@ public class KafkaClusterSecurityContext {
      * Creates an instance of this class from the Kafka CR.
      *
      * @param kafka     The Kafka CR
+     * @param oidcDiscovery     OIDC discovery information detected from the Kubernetes API (null if not detected)
      *
      * @return  KafkaClusterSecurityContext instance corresponding to the Kafka CR
      */
-    public static KafkaClusterSecurityContext fromCrd(Kafka kafka) {
+    public static KafkaClusterSecurityContext fromCrd(Kafka kafka, PlatformFeaturesAvailability.OidcDiscovery oidcDiscovery) {
         ClusterSecurity clusterSecurity = Annotations.hasAnnotation(kafka, INTERNAL_CLUSTER_SECURITY_ANNOTATION) ? deserializeSpec(Annotations.stringAnnotation(kafka, INTERNAL_CLUSTER_SECURITY_ANNOTATION, null)) : null;
         ClusterSecurityStatus clusterSecurityStatus = kafka.getStatus() != null ? deserializeStatus(kafka.getStatus().getClusterSecurity()) : null;
 
@@ -68,17 +70,17 @@ public class KafkaClusterSecurityContext {
         } else if (clusterSecurityStatus == null) {
             // Cluster Security does not exist in status, but it is configured in the annotation. This is a new cluster
             // or follows the migration process. We use the configuration from the annotation.
-            return fromSpec(kafka.getMetadata().getNamespace(), kafka.getMetadata().getName(), clusterSecurity);
+            return fromSpec(kafka.getMetadata().getNamespace(), kafka.getMetadata().getName(), clusterSecurity, oidcDiscovery);
         } else {
             // Cluster Security exists in status and in the annotation. We need to doublecheck that the status uses
             // the same configuration as the annotation.
             validateSpecAndStatusMatch(clusterSecurity, clusterSecurityStatus);
-            return fromSpec(kafka.getMetadata().getNamespace(), kafka.getMetadata().getName(), clusterSecurity);
+            return fromSpec(kafka.getMetadata().getNamespace(), kafka.getMetadata().getName(), clusterSecurity, oidcDiscovery);
         }
     }
 
-    private static KafkaClusterSecurityContext fromSpec(String namespace, String clusterName, ClusterSecurity clusterSecurity) {
-        return new KafkaClusterSecurityContext(EncryptionConfiguration.fromCrd(clusterSecurity.getEncryption()), AuthenticationConfiguration.fromCrd(namespace, clusterName, clusterSecurity.getAuthentication()));
+    private static KafkaClusterSecurityContext fromSpec(String namespace, String clusterName, ClusterSecurity clusterSecurity, PlatformFeaturesAvailability.OidcDiscovery oidcDiscovery) {
+        return new KafkaClusterSecurityContext(EncryptionConfiguration.fromCrd(clusterSecurity.getEncryption()), AuthenticationConfiguration.fromCrd(namespace, clusterName, clusterSecurity.getAuthentication(), oidcDiscovery));
     }
 
     /**
@@ -93,14 +95,14 @@ public class KafkaClusterSecurityContext {
             return null;
         } else {
             try {
-                ClusterSecurityStatus status = OBJECT_MAPPER.convertValue(untypedClusterSecurityStatus, ClusterSecurityStatus.class);
+                ClusterSecurityStatus status = JSON_MAPPER.convertValue(untypedClusterSecurityStatus, ClusterSecurityStatus.class);
 
                 if (status.getEncryption() == null || status.getEncryption().getType() == null || status.getAuthentication() == null || status.getAuthentication().getType() == null) {
                     throw new InvalidResourceException("Invalid ClusterSecurityStatus: encryption or authentication configuration is not set");
                 }
 
                 return status;
-            } catch (IllegalArgumentException e) {
+            } catch (IllegalArgumentException | JacksonException e) {
                 throw new InvalidResourceException("Failed to deserialize ClusterSecurityStatus", e);
             }
         }
@@ -118,8 +120,8 @@ public class KafkaClusterSecurityContext {
             throw new InvalidResourceException("ClusterSecurity is null and cannot be deserialized.");
         } else {
             try {
-                return OBJECT_MAPPER.readValue(clusterSecurityJson, ClusterSecurity.class);
-            } catch (IllegalArgumentException | JsonProcessingException e) {
+                return JSON_MAPPER.readValue(clusterSecurityJson, ClusterSecurity.class);
+            } catch (IllegalArgumentException | JacksonException e) {
                 throw new InvalidResourceException("Failed to deserialize ClusterSecurity configuration", e);
             }
         }
@@ -145,7 +147,7 @@ public class KafkaClusterSecurityContext {
      */
     private void validateDesiredSecurityConfiguration() {
         // Check that mTLS is not enabled when TLS is disabled
-        if (authentication instanceof MtlsAuthenticationConfiguration && !(encryption instanceof TlsEncryptionConfiguration)) {
+        if (authentication instanceof MtlsAuthenticationConfiguration && !usesTlsEncryption()) {
             LOGGER.errorOp("Desired Cluster Security configuration is not valid: mTLS authentication can be used only with enabled TLS encryption");
             throw new InvalidResourceException("Desired Cluster Security configuration is not valid: mTLS authentication can be used only with enabled TLS encryption.");
         }
@@ -174,6 +176,15 @@ public class KafkaClusterSecurityContext {
      */
     public EncryptionConfiguration encryption() {
         return encryption;
+    }
+
+    /**
+     * Checks whether TLS encryption is configured.
+     *
+     * @return  True if TLS encryption is configured
+     */
+    public boolean usesTlsEncryption() {
+        return encryption instanceof TlsEncryptionConfiguration;
     }
 
     /**

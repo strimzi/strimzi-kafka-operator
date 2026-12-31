@@ -6,7 +6,7 @@
 +
 [source,shell,subs=+quotes]
 ----
-kubectl cp reassignment.json _<interactive_pod_name>_:/tmp/reassignment.json
+kubectl exec -i _<interactive_pod_name>_ -- sh -c 'cat > /tmp/reassignment.json' < reassignment.json
 ----
 +
 Replace _<interactive_pod_name>_ with the name of the pod.

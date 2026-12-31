@@ -1,5 +1,5 @@
 PROJECT_NAME := buildah
-BUILDAH = quay.io/containers/buildah:v1.41.4
+BUILDAH = quay.io/containers/buildah:v1.46.1
 
 docker_build:
 	# The Buildah image is used to build new Kafka Connect images with additional connectors.

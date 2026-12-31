@@ -4,7 +4,6 @@
  */
 package io.strimzi.systemtest.upgrade;
 
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import io.fabric8.openshift.api.model.operatorhub.v1alpha1.Subscription;
 import io.skodjob.kubetest4j.resources.KubeResourceManager;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
@@ -22,6 +21,7 @@ import io.strimzi.systemtest.upgrade.VersionModificationDataLoader.ModificationT
 import io.strimzi.systemtest.utils.ClientUtils;
 import io.strimzi.systemtest.utils.FileUtils;
 import io.strimzi.systemtest.utils.RollingUpdateUtils;
+import io.strimzi.systemtest.utils.kafkaUtils.KafkaUtils;
 import io.strimzi.systemtest.utils.kubeUtils.controllers.DeploymentUtils;
 import io.strimzi.systemtest.utils.specific.OlmUtils;
 import io.strimzi.testclients.clients.kafka.KafkaProducerConsumer;
@@ -29,6 +29,7 @@ import io.strimzi.testclients.clients.kafka.KafkaProducerConsumerBuilder;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.Tag;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.File;
 import java.io.IOException;
@@ -85,8 +86,9 @@ public class KRaftOlmUpgradeST extends AbstractKRaftUpgradeST {
         File kafkaYaml = new File(dir, olmUpgradeData.getFromExamples() + olmUpgradeData.getFromKafkaFilePath());
 
         LOGGER.info("Deploying Kafka in Namespace: {} from file: {}", CO_NAMESPACE, kafkaYaml.getPath());
-        KubeResourceManager.get().kubeCmdClient().inNamespace(CO_NAMESPACE).create(kafkaYaml);
+        KubeResourceManager.get().kubeCmdClient().inNamespace(CO_NAMESPACE).applyContent(KafkaUtils.changeOrRemoveKafkaConfigurationInKRaft(kafkaYaml, "", null, clusterSecurityAnnotationIfNeeded()));
         waitForReadinessOfKafkaCluster(CO_NAMESPACE);
+        verifyClusterSecurityStatus(CO_NAMESPACE);
 
         // Create KafkaTopic
         final String topicUpgradeName = "topic-upgrade";
@@ -149,14 +151,10 @@ public class KRaftOlmUpgradeST extends AbstractKRaftUpgradeST {
         eoPods = DeploymentUtils.waitTillDepHasRolled(CO_NAMESPACE, KafkaResources.entityOperatorDeploymentName(CLUSTER_NAME), 1, eoPods);
         // ======== Cluster Operator upgrade ends ========
 
-        // ======== Kafka upgrade starts ========
-        logComponentsPodImages(CO_NAMESPACE);
-        changeKafkaVersion(CO_NAMESPACE, olmUpgradeData);
-        logComponentsPodImages(CO_NAMESPACE);
-        // ======== Kafka upgrade ends ========
-
         // Wait for messages of previously created clients
         ClientUtils.waitForClientsSuccess(CO_NAMESPACE, testStorage.getConsumerName(), testStorage.getProducerName(), testStorage.getMessageCount());
+
+        verifyClusterSecurityStatus(CO_NAMESPACE);
     }
 
     private void upgradeClusterOperator(ClusterOperatorConfiguration clusterOperatorConfiguration) {

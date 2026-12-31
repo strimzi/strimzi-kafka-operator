@@ -25,7 +25,7 @@ fi
 
 # Disable FIPS if needed
 if [ "$FIPS_MODE" = "disabled" ]; then
-    export KAFKA_OPTS="${KAFKA_OPTS} -Dcom.redhat.fips=false"
+    export KAFKA_OPTS="${KAFKA_OPTS} -Dredhat.crypto-policies=false"
 fi
 
 # Enable Prometheus JMX Exporter as Java agent
@@ -46,7 +46,7 @@ mkdir -p /tmp/kafka
 
 # Generate and print the config file
 echo "Starting Kafka with configuration:"
-tee /tmp/strimzi.properties < "$KAFKA_HOME/custom-config/server.config" | sed -e 's/sasl.jaas.config=.*/sasl.jaas.config=[hidden]/g' -e 's/password=.*/password=[hidden]/g'
+tee /tmp/strimzi.properties < "$KAFKA_HOME/custom-config/server.config" | sed -e 's/sasl.jaas.config=.*/sasl.jaas.config=[hidden]/g' -e 's/password=.*/password=[hidden]/g' -e 's/ssl.keystore.key=.*/ssl.keystore.key=[hidden]/g' -e 's/ssl.keystore.certificate.chain=.*/ssl.keystore.certificate.chain=[hidden]/g' -e 's/ssl.truststore.certificates=.*/ssl.truststore.certificates=[hidden]/g'
 echo ""
 
 # Configure heap based on the available resources if needed
@@ -86,6 +86,9 @@ export KAFKA_OPTS
 
 # Configure Garbage Collection logging
 . ./set_kafka_gc_options.sh
+
+# Enable native access for unnamed modules to avoid warnings about restricted methods when compressions such as zstd are used
+export KAFKA_OPTS="${KAFKA_OPTS} --enable-native-access=ALL-UNNAMED"
 
 set -x
 

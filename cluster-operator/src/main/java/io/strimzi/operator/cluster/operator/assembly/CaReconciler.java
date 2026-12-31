@@ -11,15 +11,19 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.strimzi.api.kafka.model.kafka.Kafka;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
+import io.strimzi.api.kafka.model.kafka.KafkaStatus;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.CruiseControlResources;
 import io.strimzi.api.kafka.model.kafka.exporter.KafkaExporterResources;
+import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.api.kafka.model.podset.StrimziPodSet;
 import io.strimzi.certs.CertAndKey;
 import io.strimzi.certs.CertIssuer;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
+import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
 import io.strimzi.operator.cluster.auth.RequestedServiceAccountAuthIdentity;
 import io.strimzi.operator.cluster.model.AbstractModel;
 import io.strimzi.operator.cluster.model.CertSecretUtils;
+import io.strimzi.operator.cluster.model.KafkaCluster;
 import io.strimzi.operator.cluster.model.ModelUtils;
 import io.strimzi.operator.cluster.model.NodeRef;
 import io.strimzi.operator.cluster.model.RestartReason;
@@ -28,7 +32,6 @@ import io.strimzi.operator.cluster.model.WorkloadUtils;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.MtlsAuthenticationConfiguration;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.ServiceAccountAuthenticationConfiguration;
-import io.strimzi.operator.cluster.model.clustersecurity.kafka.TlsEncryptionConfiguration;
 import io.strimzi.operator.cluster.operator.resource.KafkaAgentClientProvider;
 import io.strimzi.operator.cluster.operator.resource.KafkaRoller;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
@@ -49,9 +52,12 @@ import io.strimzi.operator.common.ca.Ca;
 import io.strimzi.operator.common.ca.CaConfig;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.PasswordGenerator;
+import io.strimzi.operator.common.model.StatusUtils;
+import io.strimzi.operator.common.operator.resource.kubernetes.CertManagerCertificateOperator;
 import io.strimzi.operator.common.operator.resource.kubernetes.SecretOperator;
 
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -72,12 +78,14 @@ public class CaReconciler {
     /* test */ final DeploymentOperator deploymentOperator;
     private final StrimziPodSetOperator strimziPodSetOperator;
     private final SecretOperator secretOperator;
+    private final CertManagerCertificateOperator certManagerCertificateOperator;
     /* test */ final PodOperator podOperator;
     private final AdminClientProvider adminClientProvider;
     private final KafkaAgentClientProvider kafkaAgentClientProvider;
     private final CertIssuer certIssuer;
     private final PasswordGenerator passwordGenerator;
     private final KubernetesRestartEventPublisher eventPublisher;
+    private final PlatformFeaturesAvailability pfa;
 
     // Fields based on the Kafka CR config required for the reconciliation
     private final Kafka kafkaCr;
@@ -91,6 +99,7 @@ public class CaReconciler {
     private Ca clientsCa;
     private Secret clusterCaCertSecret;
     private Secret coSecret;
+    private final List<Secret> certSecrets = new ArrayList<>();
 
     /* test */ boolean isClusterCaNeedFullTrust;
     /* test */ boolean isClusterCaFullyUsed;
@@ -104,6 +113,7 @@ public class CaReconciler {
      * @param supplier          Supplier with Kubernetes Resource Operators
      * @param certIssuer        Certificate Issuer for issuing certificates
      * @param passwordGenerator Password generator for generating passwords
+     * @param pfa               PlatformFeaturesAvailability describing the environment we run in
      * @param securityContext   Kafka cluster security context
      */
     public CaReconciler(
@@ -113,6 +123,7 @@ public class CaReconciler {
             ResourceOperatorSupplier supplier,
             CertIssuer certIssuer,
             PasswordGenerator passwordGenerator,
+            PlatformFeaturesAvailability pfa,
             KafkaClusterSecurityContext securityContext
     ) {
         this.reconciliation = reconciliation;
@@ -121,12 +132,14 @@ public class CaReconciler {
         this.deploymentOperator = supplier.deploymentOperations;
         this.strimziPodSetOperator = supplier.strimziPodSetOperator;
         this.secretOperator = supplier.secretOperations;
+        this.certManagerCertificateOperator = supplier.certManagerCertificateOperator;
         this.podOperator = supplier.podOperations;
 
         this.adminClientProvider = supplier.adminClientProvider;
         this.kafkaAgentClientProvider = supplier.kafkaAgentClientProvider;
         this.certIssuer = certIssuer;
         this.passwordGenerator = passwordGenerator;
+        this.pfa = pfa;
 
         this.eventPublisher = supplier.restartEventsPublisher;
 
@@ -148,24 +161,25 @@ public class CaReconciler {
      * The main reconciliation method which triggers the whole reconciliation pipeline. This is the method which is
      * expected to be called from the outside to trigger the reconciliation.
      *
-     * @param clock     The clock for supplying the reconciler with the time instant of each reconciliation cycle.
-     *                  That time is used for checking maintenance windows
+     * @param clock         The clock for supplying the reconciler with the time instant of each reconciliation cycle.
+     *                      That time is used for checking maintenance windows
+     * @param kafkaStatus   Kafka status
      *
      * @return  Future with the CA reconciliation result containing the Cluster and Clients CAs
      */
-    public CompletionStage<CaReconciliationResult> reconcile(Clock clock)    {
+    public CompletionStage<CaReconciliationResult> reconcile(Clock clock, KafkaStatus kafkaStatus)    {
         return reconcileCas(clock)
                 .thenCompose(i -> reconcileTrustBundleSecret())
                 .thenCompose(i -> verifyClusterCaFullyTrustedAndUsed())
                 .thenCompose(i -> reconcileClusterOperatorSecret(clock))
                 .thenCompose(i -> maybeRollingUpdateForNewClusterCaKey())
-                .thenCompose(i -> maybeRemoveOldClusterCaCertificates())
+                .thenCompose(i -> maybeRemoveOldClusterCaCertificates(kafkaStatus))
                 .thenApply(i -> new CaReconciliationResult(clusterCa, clientsCa));
     }
 
     /**
      * Asynchronously reconciles the cluster and clients CA secrets.
-     * The cluster CA secret has to have the name determined by {@link AbstractModel#clusterCaCertSecretName(String)}.
+     * The cluster CA secret has to have the name determined by {@link KafkaResources#clusterCaCertificateSecretName(String)}.
      * The clients CA secret has to have the name determined by {@link KafkaResources#clientsCaCertificateSecretName(String)}.
      * Within both the secrets the current certificate is stored under the key {@code ca.crt}
      * and the current key is stored under the key {@code ca.key}.
@@ -174,8 +188,8 @@ public class CaReconciler {
      *                  That time is used for checking maintenance windows
      */
     CompletionStage<Void> reconcileCas(Clock clock) {
-        String clusterCaCertName = AbstractModel.clusterCaCertSecretName(reconciliation.name());
-        String clusterCaKeyName = AbstractModel.clusterCaKeySecretName(reconciliation.name());
+        String clusterCaCertName = KafkaResources.clusterCaCertificateSecretName(reconciliation.name());
+        String clusterCaKeyName = KafkaResources.clusterCaKeySecretName(reconciliation.name());
         String clientsCaCertName = KafkaResources.clientsCaCertificateSecretName(reconciliation.name());
         String clientsCaKeyName = KafkaResources.clientsCaKeySecretName(reconciliation.name());
         String clusterOperatorName = KafkaResources.clusterOperatorCertsSecretName(reconciliation.name());
@@ -197,8 +211,12 @@ public class CaReconciler {
                             existingClientsCaCertSecret = secret;
                         } else if (secretName.equals(clientsCaKeyName)) {
                             existingClientsCaKeySecret = secret;
+                        //  Extract cluster operator cert Secret to store for reconciliation
                         } else if (secretName.equals(clusterOperatorName)) {
                             coSecret = secret;
+                        //  Extract cert Secrets that contain certs to store for reconciliation
+                        } else if (secretContainsEndEntityComponentCerts(secret)) {
+                            certSecrets.add(secret);
                         }
                     }
 
@@ -207,6 +225,7 @@ public class CaReconciler {
                             clusterCaConfig,
                             existingClusterCaCertSecret,
                             existingClusterCaKeySecret,
+                            coSecret,
                             clock
                     ).createAndReconcileCa().thenApply(result -> {
                         clusterCa = result.ca();
@@ -219,6 +238,7 @@ public class CaReconciler {
                             clientsCaConfig,
                             existingClientsCaCertSecret,
                             existingClientsCaKeySecret,
+                            null,
                             clock
                     ).createAndReconcileCa().thenApply(result -> {
                         clientsCa = result.ca();
@@ -229,12 +249,33 @@ public class CaReconciler {
     }
 
     /**
+     * Returns whether a Secret contains end-entity certs for components like Kafka, EntityOperator, Cruise Control etc.
+     * @param secret Secret to check
+     *
+     * @return Whether the Secret contains certs
+     */
+    private boolean secretContainsEndEntityComponentCerts(Secret secret) {
+        if (KafkaCluster.COMPONENT_TYPE.equals(secret.getMetadata().getLabels().get(Labels.STRIMZI_COMPONENT_TYPE_LABEL))) {
+            return true;
+        } else {
+            List<String> endEntityCertSecrets = List.of(
+                    CruiseControlResources.secretName(reconciliation.name()),
+                    KafkaResources.entityTopicOperatorSecretName(reconciliation.name()),
+                    KafkaResources.entityUserOperatorSecretName(reconciliation.name()),
+                    KafkaExporterResources.secretName(reconciliation.name()),
+                    ExtraMetricsResources.secretName(reconciliation.name())
+            );
+            return endEntityCertSecrets.contains(secret.getMetadata().getName());
+        }
+    }
+
+    /**
      * Creator method for CaProvider. Overriding this method can be used to get mocked provider.
      *
      * @return  CaProvider instance
      */
-    /*test*/ CaProvider createCaProvider(Ca.CaRole caRole, CaConfig caConfig, Secret existingCaCertSecret, Secret existingCaKeySecret, Clock clock) {
-        return CaProvider.create(reconciliation, caRole, caConfig, kafkaCr, secretOperator, certIssuer, passwordGenerator, clock, existingCaCertSecret, existingCaKeySecret);
+    /*test*/ CaProvider createCaProvider(Ca.CaRole caRole, CaConfig caConfig, Secret existingCaCertSecret, Secret existingCaKeySecret, Secret coSecret, Clock clock) {
+        return CaProvider.create(reconciliation, caRole, caConfig, kafkaCr, certManagerCertificateOperator, secretOperator, certIssuer, passwordGenerator, pfa, clock, existingCaCertSecret, existingCaKeySecret, coSecret);
     }
 
     /**
@@ -267,6 +308,7 @@ public class CaReconciler {
      */
     CompletionStage<Void> reconcileClusterOperatorSecret(Clock clock) {
         String componentName = "cluster-operator";
+        String resourceName = KafkaResources.clusterOperatorCertsSecretName(reconciliation.name());
 
         if (coSecret != null && this.isClusterCaNeedFullTrust) {
             LOGGER.warnCr(reconciliation, "Cluster CA needs to be fully trusted across the cluster, keeping current CO secret and certs");
@@ -274,20 +316,21 @@ public class CaReconciler {
         }
 
         CertAndKey oldCertAndKey = CertSecretUtils.keyStoreCertAndKey(coSecret, componentName, Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION);
+        Labels labels =  Labels.generateDefaultLabels(kafkaCr, Labels.APPLICATION_NAME, Labels.APPLICATION_NAME, AbstractModel.STRIMZI_CLUSTER_OPERATOR_NAME);
 
-        return clusterCa.maybeCopyOrGenerateClientCert(reconciliation, componentName, oldCertAndKey, Util.isMaintenanceTimeWindowsSatisfied(reconciliation, kafkaCr.getSpec().getMaintenanceTimeWindows(), clock.instant()))
+        return clusterCa.maybeCopyOrGenerateClientCert(reconciliation, resourceName, componentName, oldCertAndKey, Util.isMaintenanceTimeWindowsSatisfied(reconciliation, kafkaCr.getSpec().getMaintenanceTimeWindows(), clock.instant()), labels)
                 .thenCompose(updatedCert -> {
                     Map<String, String> secretData = CertSecretUtils.buildSecretData(componentName, updatedCert);
                     coSecret = ModelUtils.createSecret(
-                            KafkaResources.clusterOperatorCertsSecretName(reconciliation.name()),
+                            resourceName,
                             reconciliation.namespace(),
-                            Labels.generateDefaultLabels(kafkaCr, Labels.APPLICATION_NAME, Labels.APPLICATION_NAME, AbstractModel.STRIMZI_CLUSTER_OPERATOR_NAME),
+                            labels,
                             ownerRef,
                             secretData,
                             Map.of(Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION, String.valueOf(updatedCert.caCertGeneration())),
                             Map.of()
                     );
-                    return secretOperator.reconcile(reconciliation, reconciliation.namespace(), KafkaResources.clusterOperatorCertsSecretName(reconciliation.name()), coSecret);
+                    return secretOperator.reconcile(reconciliation, reconciliation.namespace(), resourceName, coSecret);
                 })
                 .thenApply(ignored -> null);
     }
@@ -312,6 +355,7 @@ public class CaReconciler {
                     .thenCompose(nodes -> rollKafkaBrokers(nodes, RestartReasons.of(restartReason), coIdentity))
                     .thenCompose(i -> rollDeploymentIfExists(KafkaResources.entityOperatorDeploymentName(reconciliation.name()), restartReason))
                     .thenCompose(i -> rollDeploymentIfExists(KafkaExporterResources.componentName(reconciliation.name()), restartReason))
+                    .thenCompose(i -> rollDeploymentIfExists(ExtraMetricsResources.componentName(reconciliation.name()), restartReason))
                     .thenCompose(i -> rollDeploymentIfExists(CruiseControlResources.componentName(reconciliation.name()), restartReason));
         } else {
             return CompletableFuture.completedFuture(null);
@@ -326,7 +370,7 @@ public class CaReconciler {
      * When the trusting phase is not completed (i.e. because CO stopped), it needs to be recovered from where it was left.
      * <p>
      * Verify that all pods are already using the new CA certificate to sign server certificates.
-     * It checks each pod's CA certificate generation, compared with the new CA certificate generation.
+     * It checks each pod's CA certificate generation and each end-entity cert secret's CA certificate generation, compared with the new CA certificate generation.
      * When the new CA certificate is used everywhere, the old CA certificate can be removed.
      */
     /* test */ CompletionStage<Void> verifyClusterCaFullyTrustedAndUsed() {
@@ -334,7 +378,7 @@ public class CaReconciler {
         isClusterCaFullyUsed = true;
 
         // Building the selector for Kafka related components
-        Labels labels =  Labels.forStrimziCluster(reconciliation.name()).withStrimziKind(Kafka.RESOURCE_KIND);
+        Labels labels = Labels.forStrimziCluster(reconciliation.name()).withStrimziKind(Kafka.RESOURCE_KIND);
 
         return podOperator.listAsync(reconciliation.namespace(), labels)
                 .thenApply(pods -> {
@@ -385,6 +429,19 @@ public class CaReconciler {
                             LOGGER.debugCr(reconciliation, "The old Cluster CA is still used by some server certificates and cannot be removed");
                         }
                     }
+
+                    // Even if all pods trust the new CA cert generation, it's possible some end-entity certificates have not been updated yet.
+                    // We should only remove older CA certificate, when all end-entity certificates have been updated.
+                    if (this.isClusterCaFullyUsed) {
+                        for (Secret secret : certSecrets) {
+                            int secretClusterCaCertGeneration = Annotations.intAnnotation(secret, Ca.ANNO_STRIMZI_IO_CLUSTER_CA_CERT_GENERATION, clusterCaCertGeneration);
+                            LOGGER.debugCr(reconciliation, "Secret {} has cluster CA cert generation {}", secret.getMetadata().getName(), secretClusterCaCertGeneration);
+
+                            if (clusterCaCertGeneration != secretClusterCaCertGeneration) {
+                                this.isClusterCaFullyUsed = false;
+                            }
+                        }
+                    }
                     return null;
                 });
     }
@@ -427,7 +484,7 @@ public class CaReconciler {
                 return RestartReasons.empty();
             } else {
                 LOGGER.debugCr(reconciliation, "Rolling Pod {} due to {}", pod.getMetadata().getName(), podRollReasons.getReasons());
-                return podRollReasons;
+                return RestartReasons.copyOf(podRollReasons);
             }
         });
     }
@@ -472,7 +529,7 @@ public class CaReconciler {
      * Remove older cluster CA certificates if present in the corresponding Secret after a renewal by replacing the
      * corresponding CA private key.
      */
-    /* test */ CompletionStage<Void> maybeRemoveOldClusterCaCertificates() {
+    /* test */ CompletionStage<Void> maybeRemoveOldClusterCaCertificates(KafkaStatus kafkaStatus) {
         // if the new CA certificate is used to sign all server certificates
         if (isClusterCaFullyUsed) {
             LOGGER.debugCr(reconciliation, "Maybe there are old cluster CA certificates to remove");
@@ -480,12 +537,24 @@ public class CaReconciler {
 
             if (clusterCa.certsRemoved()) {
                 clusterCaCertSecret.setData(clusterCa.caCertData());
-                return secretOperator.reconcile(reconciliation, reconciliation.namespace(), AbstractModel.clusterCaCertSecretName(reconciliation.name()), clusterCaCertSecret)
+                return secretOperator.reconcile(reconciliation, reconciliation.namespace(), KafkaResources.clusterCaCertificateSecretName(reconciliation.name()), clusterCaCertSecret)
                         .thenApply(ignored -> null);
             } else {
                 return CompletableFuture.completedFuture(null);
             }
         } else {
+            if (!clusterCa.keyReplaced() && !isClusterCaNeedFullTrust && clusterCa.hasOldCerts()) {
+                // Pods already trust the new CA key from previous reconciliation(s), but the new CA key
+                // is not yet used to sign all end-entity certificates.
+                // For Strimzi-managed CAs, end-entity certificates are generated automatically unless
+                // hindered by an error or maintenance time windows.
+                // For cert-manager or manual CAs, this indicates that the user or external issuer has
+                // not reissued the end-entity certificates with the new CA key yet.
+                kafkaStatus.addCondition(StatusUtils.buildWarningCondition(
+                        "CaKeyReplacement",
+                        "New Cluster CA key is trusted by all pods. Reissue all end-entity certificates with the new CA key to complete the replacement!"
+                ));
+            }
             return CompletableFuture.completedFuture(null);
         }
     }
@@ -498,7 +567,7 @@ public class CaReconciler {
     @SuppressFBWarnings("DLS_DEAD_LOCAL_STORE") // SpotBugs does not like the unused `ignored` binding in the switch pattern
     private Identity createCoIdentity() {
         return new Identity(
-            securityContext.encryption() instanceof TlsEncryptionConfiguration ? new PemTrustSet(clusterCaCertSecret) : null,
+            securityContext.usesTlsEncryption() ? new PemTrustSet(clusterCaCertSecret) : null,
             // Creates the identity based on the authentication type
             switch (securityContext.authentication()) {
                 case MtlsAuthenticationConfiguration ignored -> PemAuthIdentity.clusterOperator(coSecret);

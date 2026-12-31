@@ -38,7 +38,6 @@ import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.KafkaVersionTestUtils;
 import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
 import io.strimzi.operator.cluster.ResourceUtils;
-import io.strimzi.operator.cluster.model.AbstractModel;
 import io.strimzi.operator.cluster.model.KafkaCluster;
 import io.strimzi.operator.cluster.model.KafkaVersion;
 import io.strimzi.operator.cluster.model.PodRevision;
@@ -102,8 +101,6 @@ import java.util.stream.Collectors;
 import static io.strimzi.operator.cluster.ResourceUtils.createInitialCaCertSecret;
 import static io.strimzi.operator.cluster.ResourceUtils.createInitialCaKeySecret;
 import static io.strimzi.operator.cluster.ResourceUtils.dummyClusterOperatorConfig;
-import static io.strimzi.operator.cluster.model.AbstractModel.clusterCaCertSecretName;
-import static io.strimzi.operator.cluster.model.AbstractModel.clusterCaKeySecretName;
 import static io.strimzi.operator.cluster.model.RestartReason.CA_CERT_HAS_OLD_GENERATION;
 import static io.strimzi.operator.cluster.model.RestartReason.CA_CERT_REMOVED;
 import static io.strimzi.operator.cluster.model.RestartReason.CLUSTER_CA_CERT_KEY_REPLACED;
@@ -298,7 +295,7 @@ public class KubernetesRestartEventsMockTest {
 
     @Test
     void testEventEmittedWhenCaCertHasOldGeneration(Vertx vertx, VertxTestContext context) {
-        Secret caCertSecret = createInitialCaCertSecret(namespace, CLUSTER_NAME, clusterCaCertSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456");
+        Secret caCertSecret = createInitialCaCertSecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaCertificateSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456");
         Secret patched = modifySecretWithAnnotation(caCertSecret, Ca.ANNO_STRIMZI_IO_CA_CERT_GENERATION, "-1");
         InternalCa oldGenClusterCa = createClusterCaWithSecret(patched);
 
@@ -391,8 +388,8 @@ public class KubernetesRestartEventsMockTest {
         // Force replace ca key
         patchClusterCaKeySecretWithAnnotation(ResourceAnnotations.ANNO_STRIMZI_IO_FORCE_REPLACE, "true");
 
-        CaReconciler reconciler = new CaReconciler(reconciliation, kafka, clusterOperatorConfig, supplier, mockCertIssuer, passwordGenerator, KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
-        VertxUtil.toFuture(reconciler.reconcile(Clock.systemUTC())).onComplete(verifyEventPublished(CLUSTER_CA_CERT_KEY_REPLACED, context));
+        CaReconciler reconciler = new CaReconciler(reconciliation, kafka, clusterOperatorConfig, supplier, mockCertIssuer, passwordGenerator, PFA, KafkaClusterSecurityContext.DEFAULT_KAFKA_CLUSTER_SECURITY_CONTEXT);
+        VertxUtil.toFuture(reconciler.reconcile(Clock.systemUTC(), new KafkaStatus())).onComplete(verifyEventPublished(CLUSTER_CA_CERT_KEY_REPLACED, context));
     }
 
     @Test
@@ -525,9 +522,9 @@ public class KubernetesRestartEventsMockTest {
                 Ca.CaRole.CLUSTER_CA,
                 new OpenSslCertIssuer(),
                 passwordGenerator,
-                createInitialCaCertSecret(namespace, CLUSTER_NAME, clusterCaCertSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
-                createInitialCaKeySecret(namespace, CLUSTER_NAME, clusterCaKeySecretName(CLUSTER_NAME), MockCertIssuer.clusterCaKey()),
-                CaConfig.createDefault()
+                createInitialCaCertSecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaCertificateSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
+                createInitialCaKeySecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaKeySecretName(CLUSTER_NAME), MockCertIssuer.clusterCaKey()),
+                new CaConfig(null, true)
         );
 
         KafkaCluster kafkaCluster = KafkaClusterCreator.createKafkaCluster(reconciliation,
@@ -678,9 +675,9 @@ public class KubernetesRestartEventsMockTest {
                 Ca.CaRole.CLUSTER_CA,
                 mockCertIssuer,
                 passwordGenerator,
-                caCertSecret != null ? caCertSecret : createInitialCaCertSecret(namespace, CLUSTER_NAME, clusterCaCertSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
-                createInitialCaKeySecret(namespace, CLUSTER_NAME, clusterCaKeySecretName(CLUSTER_NAME), MockCertIssuer.clusterCaKey()),
-                CaConfig.createDefault()
+                caCertSecret != null ? caCertSecret : createInitialCaCertSecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaCertificateSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
+                createInitialCaKeySecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaKeySecretName(CLUSTER_NAME), MockCertIssuer.clusterCaKey()),
+                new CaConfig(null, true)
         );
     }
 
@@ -690,14 +687,14 @@ public class KubernetesRestartEventsMockTest {
                 Ca.CaRole.CLIENTS_CA,
                 mockCertIssuer,
                 passwordGenerator,
-                createInitialCaCertSecret(namespace, CLUSTER_NAME, clusterCaCertSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
-                createInitialCaKeySecret(namespace, CLUSTER_NAME, clusterCaKeySecretName(CLUSTER_NAME), MockCertIssuer.clusterCaKey()),
-                CaConfig.createDefault()
+                createInitialCaCertSecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaCertificateSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
+                createInitialCaKeySecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaKeySecretName(CLUSTER_NAME), MockCertIssuer.clusterCaKey()),
+                new CaConfig(null, true)
         );
     }
 
     private void patchClusterCaKeySecretWithAnnotation(String annotation, String value) {
-        Secret brokerSecret = client.secrets().inNamespace(namespace).withName(AbstractModel.clusterCaKeySecretName(CLUSTER_NAME)).get();
+        Secret brokerSecret = client.secrets().inNamespace(namespace).withName(KafkaResources.clusterCaKeySecretName(CLUSTER_NAME)).get();
         Secret patchedSecret = modifySecretWithAnnotation(brokerSecret, annotation, value);
 
         client.secrets().resource(patchedSecret).update();
@@ -725,9 +722,9 @@ public class KubernetesRestartEventsMockTest {
                     CaRole.CLUSTER_CA,
                     mockCertIssuer,
                     passwordGenerator,
-                    createInitialCaCertSecret(namespace, CLUSTER_NAME, clusterCaCertSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
-                    createInitialCaKeySecret(namespace, CLUSTER_NAME, clusterCaKeySecretName(CLUSTER_NAME), MockCertIssuer.clusterCaKey()),
-                    CaConfig.createDefault());
+                    createInitialCaCertSecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaCertificateSecretName(CLUSTER_NAME), MockCertIssuer.clusterCaCert(), MockCertIssuer.clusterCaCertStore(), "123456"),
+                    createInitialCaKeySecret(namespace, CLUSTER_NAME, KafkaResources.clusterCaKeySecretName(CLUSTER_NAME), MockCertIssuer.clusterCaKey()),
+                    new CaConfig(null, true));
         }
     }
 }

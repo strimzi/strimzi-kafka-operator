@@ -91,7 +91,7 @@ public class MockCruiseControl {
         keystoreFile.deleteOnExit();
 
         try {
-            certIssuer.generateCsr(serverKeyFile, csrFile, subject);
+            certIssuer.generateCsr(serverKeyFile, csrFile, subject, 4096);
             certIssuer.generateCert(csrFile, caKeyFile, caCertFile, serverCertFile, subject, 365);
             certIssuer.addKeyAndCertToKeyStore(serverKeyFile, serverCertFile, "server", keystoreFile, KEYSTORE_PASSWORD);
 
@@ -114,6 +114,10 @@ public class MockCruiseControl {
 
     public boolean isRunning() {
         return server.isRunning();
+    }
+
+    public String topicConfigurationRequestBody() {
+        return server.getAllServeEvents().get(0).getRequest().getBodyAsString();
     }
 
     public void expectTopicConfigSuccessResponse(File apiUserFile, File apiPassFile) {

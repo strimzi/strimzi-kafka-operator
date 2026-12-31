@@ -68,7 +68,7 @@ import java.util.Map;
     "rawList", "listOfRawList", "arrayOfList", "arrayOfRawList", "listOfArray", "arrayOfTypeVar", "listOfTypeVar",
     "arrayOfBoundTypeVar", "listOfBoundTypeVar", "arrayOfBoundTypeVar2", "listOfBoundTypeVar2", "unstructured",
     "listOfWildcardTypeVar1", "listOfWildcardTypeVar2", "listOfWildcardTypeVar3", "listOfWildcardTypeVar4",
-    "listOfCustomizedEnum", "listOfNormalEnum", "listOfMaps", "either", "or", "status", "spec", "external"})
+    "listOfCustomizedEnum", "listOfNormalEnum", "listOfMaps", "either", "or", "status", "spec", "external", "emptyType"})
 public class ExampleCrd<T, U extends Number, V extends U> extends CustomResource {
 
     private String ignored;
@@ -149,6 +149,14 @@ public class ExampleCrd<T, U extends Number, V extends U> extends CustomResource
     public String or;
 
     private String external;
+
+    @Description("Example of a property with an empty type.")
+    public EmptyType emptyType;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonPropertyOrder({})
+    public static class EmptyType {
+    }
 
     @Description("Example of complex type.")
     @JsonInclude(JsonInclude.Include.NON_NULL)

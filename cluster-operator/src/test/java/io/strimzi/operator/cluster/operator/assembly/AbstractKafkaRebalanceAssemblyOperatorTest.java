@@ -28,10 +28,10 @@ import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
 import io.strimzi.operator.cluster.ResourceUtils;
 import io.strimzi.operator.cluster.operator.VertxUtil;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlApi;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlApiImpl;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.MockCruiseControl;
 import io.strimzi.operator.common.Annotations;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
+import io.strimzi.operator.common.cruisecontrol.MockCruiseControl;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.operator.MockCertIssuer;
 import io.strimzi.platform.KubernetesVersion;
@@ -115,7 +115,7 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
         tlsCrtFile = ReadWriteUtils.tempFile(KafkaRebalanceAssemblyOperatorTest.class.getSimpleName(), ".crt");
 
         new MockCertIssuer().generateSelfSignedCert(tlsKeyFile, tlsCrtFile,
-                new StrimziSubject.Builder().withCommonName("Trusted Test CA").build(), 365);
+                new StrimziSubject.Builder().withCommonName("Trusted Test CA").build(), 365, 4096);
 
         cruiseControlServer = new MockCruiseControl(cruiseControlPort, tlsKeyFile, tlsCrtFile);
     }
@@ -193,6 +193,11 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
     }
 
     protected void crdCreateCruiseControlSecrets() {
+        crdCreateClusterCaCertSecret();
+        crdCreateCruiseControlApiSecret();
+    }
+
+    protected void crdCreateClusterCaCertSecret() {
         Secret clusterCaCertSecret = new SecretBuilder()
                 .withNewMetadata()
                     .withName(KafkaResources.clusterCaCertificateSecretName(CLUSTER_NAME))
@@ -201,6 +206,10 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
                 .addToData("ca.crt", MockCertIssuer.clusterCaCert())
                 .build();
 
+        client.secrets().inNamespace(namespace).resource(clusterCaCertSecret).create();
+    }
+
+    protected void crdCreateCruiseControlApiSecret() {
         Secret ccApiSecret = new SecretBuilder(MockCruiseControl.CC_API_SECRET)
                 .editMetadata()
                     .withName(CruiseControlResources.apiSecretName(CLUSTER_NAME))
@@ -208,7 +217,6 @@ public abstract class AbstractKafkaRebalanceAssemblyOperatorTest {
                 .endMetadata()
                 .build();
 
-        client.secrets().inNamespace(namespace).resource(clusterCaCertSecret).create();
         client.secrets().inNamespace(namespace).resource(ccApiSecret).create();
     }
 

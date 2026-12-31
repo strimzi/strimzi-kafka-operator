@@ -7,8 +7,10 @@ package io.strimzi.operator.cluster.model.cruisecontrol;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
 import io.fabric8.kubernetes.api.model.ResourceRequirementsBuilder;
+import io.strimzi.api.kafka.model.kafka.JbodStorage;
 import io.strimzi.api.kafka.model.kafka.JbodStorageBuilder;
 import io.strimzi.api.kafka.model.kafka.PersistentClaimStorageBuilder;
+import io.strimzi.api.kafka.model.kafka.SingleVolumeStorage;
 import io.strimzi.api.kafka.model.kafka.Storage;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.BrokerCapacity;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.BrokerCapacityBuilder;
@@ -24,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class CapacityConfigurationTest {
     private static final Map<String, ResourceRequirements> RESOURCES = createResources("400m", "0.5");
@@ -495,11 +498,75 @@ public class CapacityConfigurationTest {
         assertEquals(expectedCapacityConfig, actualCapacityConfig);
     }
 
+    @Test
+    public void testMissingStorageThrows() {
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new DiskCapacity(null, 0));
+        assertEquals("The storage declaration is missing", e.getMessage());
+    }
+
+    @Test
+    public void testUnsupportedStorageTypeThrows() {
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new DiskCapacity(new UnsupportedStorage(), 0));
+        assertEquals("The declared storage 'custom' is not supported", e.getMessage());
+    }
+
+    @Test
+    public void testUnsupportedJbodVolumeTypeThrows() {
+        JbodStorage jbodStorage = new JbodStorage();
+        jbodStorage.setVolumes(List.of(new UnsupportedVolume()));
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new DiskCapacity(jbodStorage, 0));
+        assertEquals("The declared storage 'custom' is not supported", e.getMessage());
+    }
+
     private static Map<String, ResourceRequirements> createResources(String cpuRequest, String cpuLimit) {
         return Map.of("brokers",
                 new ResourceRequirementsBuilder()
                         .withRequests(Map.of("cpu", new Quantity(cpuRequest)))
                         .withLimits(Map.of("cpu", new Quantity(cpuLimit)))
                         .build());
+    }
+
+    /**
+     * Unsupported top-level storage type used to exercise the fail-fast path in {@link DiskCapacity}.
+     */
+    private static class UnsupportedStorage extends Storage {
+        @Override
+        public String getType() {
+            return "custom";
+        }
+
+        @Override
+        public Map<String, Object> getAdditionalProperties() {
+            return Map.of();
+        }
+
+        @Override
+        public void setAdditionalProperty(String name, Object value) {
+        }
+    }
+
+    /**
+     * Unsupported JBOD volume type used to exercise the fail-fast path in {@link DiskCapacity}.
+     */
+    private static class UnsupportedVolume extends SingleVolumeStorage {
+        @Override
+        public String getType() {
+            return "custom";
+        }
+
+        @Override
+        public Integer getId() {
+            return 0;
+        }
+
+        @Override
+        public Map<String, Object> getAdditionalProperties() {
+            return Map.of();
+        }
+
+        @Override
+        public void setAdditionalProperty(String name, Object value) {
+        }
     }
 }

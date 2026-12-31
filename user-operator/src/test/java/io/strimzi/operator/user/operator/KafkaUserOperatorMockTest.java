@@ -235,9 +235,27 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(1), is(nullValue()));
+    }
+
+    @Test
+    public void testCreateTlsUserWithCertManagerCaType() {
+        KafkaUser user = ResourceUtils.createKafkaUserTls(namespace);
+        user = Crds.kafkaUserOperation(client).resource(user).create();
+
+        UserOperatorConfig config = new UserOperatorConfig.UserOperatorConfigBuilder(ResourceUtils.createUserOperatorConfig(namespace))
+                .with(UserOperatorConfig.CA_TYPE.key(), "cert-manager")
+                .build();
+
+        KafkaUserOperator op = new KafkaUserOperator(config, mockCertIssuer, secretOps, kafkaUserOps, scramOps, quotasOps, aclOps);
+        CompletionStage<KafkaUserStatus> futureResult = op.reconcile(new Reconciliation("test-trigger", KafkaUser.RESOURCE_KIND, namespace, ResourceUtils.NAME), user, null);
+
+        ExecutionException thrown = assertThrows(ExecutionException.class, futureResult.toCompletableFuture()::get);
+        assertThat(thrown.getCause(), instanceOf(CompletionException.class));
+        assertThat(thrown.getCause().getCause(), instanceOf(InvalidResourceException.class));
+        assertThat(thrown.getCause().getCause().getMessage(), containsString("Authentication type 'tls' is not supported with cert-manager"));
     }
 
     @Test
@@ -344,8 +362,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(1), is(nullValue()));
     }
 
@@ -360,8 +378,8 @@ public class KafkaUserOperatorMockTest {
                     .withNewKafkaUserTlsClientAuthentication()
                     .endKafkaUserTlsClientAuthentication()
                     .withNewQuotas()
-                        .withConsumerByteRate(1_024 * 1_024)
-                        .withProducerByteRate(1_024 * 1_024)
+                        .withConsumerByteRate(1_024L * 1_024)
+                        .withProducerByteRate(1_024L * 1_024)
                     .endQuotas()
                 .endSpec()
                 .build();
@@ -419,8 +437,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(1), is(nullValue()));
     }
 
@@ -486,8 +504,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(0), is(nullValue()));
     }
 
@@ -553,8 +571,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(0), is(nullValue()));
     }
 
@@ -640,8 +658,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(0), is(nullValue()));
     }
 
@@ -738,8 +756,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(1), is(nullValue()));
     }
 
@@ -808,8 +826,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(1), is(nullValue()));
     }
 
@@ -941,8 +959,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(1), is(nullValue()));
     }
 
@@ -1016,8 +1034,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(1), is(nullValue()));
     }
 
@@ -1083,8 +1101,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(0).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(0).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(1), is(nullValue()));
     }
 
@@ -1153,8 +1171,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(0), is(nullValue()));
     }
 
@@ -1220,8 +1238,8 @@ public class KafkaUserOperatorMockTest {
 
         List<KafkaUserQuotas> capturedQuotas = quotasCaptor.getAllValues();
         assertThat(capturedQuotas, hasSize(2));
-        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024 * 1_024));
-        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024 * 1_024));
+        assertThat(capturedQuotas.get(1).getConsumerByteRate(), is(1_024L * 1_024));
+        assertThat(capturedQuotas.get(1).getProducerByteRate(), is(1_024L * 1_024));
         assertThat(capturedQuotas.get(0), is(nullValue()));
     }
 

@@ -66,7 +66,7 @@ public class CruiseControlHandlerTest {
         File tlsKeyFile = ReadWriteUtils.tempFile(CruiseControlHandlerTest.class.getSimpleName(), ".key");
         tlsCrtFile = ReadWriteUtils.tempFile(CruiseControlHandlerTest.class.getSimpleName(), ".crt");
         new MockCertIssuer().generateSelfSignedCert(tlsKeyFile, tlsCrtFile,
-            new StrimziSubject.Builder().withCommonName("Trusted Test CA").build(), 365);
+            new StrimziSubject.Builder().withCommonName("Trusted Test CA").build(), 365, 4096);
         apiUserFile = ReadWriteUtils.tempFile(CruiseControlHandlerTest.class.getSimpleName(), ".username");
         try (PrintWriter out = new PrintWriter(apiUserFile.getAbsolutePath())) {
             out.print("topic-operator-admin");
@@ -106,6 +106,28 @@ public class CruiseControlHandlerTest {
         var ongoing = buildOngoingReconcilableTopics();
         var completedAndFailed = handler.requestOngoingChanges(ongoing);
         assertCompleted(ongoing, completedAndFailed);
+    }
+
+    @Test
+    public void topicConfigurationShouldEscapeTopicNames() {
+        var config = operatorConfigs().get(0);
+        var client = TopicOperatorUtil.createCruiseControlClient(config);
+        var dottedTopic = new KafkaTopicBuilder()
+            .withNewMetadata().withName("a.c").endMetadata()
+            .withNewSpec().withReplicas(2).endSpec()
+            .build();
+        var plainTopic = new KafkaTopicBuilder()
+            .withNewMetadata().withName("acc").endMetadata()
+            .withNewSpec().withReplicas(2).endSpec()
+            .build();
+
+        server.expectTopicConfigSuccessResponse(apiUserFile, apiPassFile);
+        client.topicConfiguration(List.of(dottedTopic, plainTopic));
+
+        assertThat(server.topicConfigurationRequestBody(), is("""
+            {"replication_factor":{"topic_by_replication_factor":{"2":"\\\\Qa.c\\\\E|\\\\Qacc\\\\E"}}}\
+            """));
+        client.close();
     }
 
     @Test

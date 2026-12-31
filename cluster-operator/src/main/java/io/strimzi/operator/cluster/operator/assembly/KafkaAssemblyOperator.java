@@ -101,6 +101,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
      */
     private final KafkaAssemblyOperatorMetricsHolder metrics;
 
+    private final PlatformFeaturesAvailability pfa;
     /* test */ final ClusterOperatorConfig config;
     /* test */ final ResourceOperatorSupplier supplier;
 
@@ -122,8 +123,8 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
     public KafkaAssemblyOperator(Vertx vertx, PlatformFeaturesAvailability pfa,
                                  CertIssuer certIssuer, PasswordGenerator passwordGenerator,
                                  ResourceOperatorSupplier supplier, ClusterOperatorConfig config) {
-        super(vertx, pfa, Kafka.RESOURCE_KIND, certIssuer, passwordGenerator,
-                supplier.kafkaOperator, supplier, config);
+        super(vertx, Kafka.RESOURCE_KIND, certIssuer, passwordGenerator, supplier.kafkaOperator, supplier, config);
+        this.pfa = pfa;
         this.config = config;
         this.supplier = supplier;
 
@@ -249,6 +250,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
                 .compose(state -> state.reconcileCruiseControl(clock))
                 .compose(state -> state.reconcileEntityOperator(clock))
                 .compose(state -> state.reconcileKafkaExporter(clock))
+                .compose(state -> state.reconcileExtraMetrics(clock))
                 .compose(state -> state.reconcileKafkaAutoRebalancing())
 
                 // Finish the reconciliation
@@ -301,7 +303,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
         Future<ReconciliationState> initialize() {
             // Initialize the security context from the Kafka CR and set it in the status.
             try {
-                this.securityContext = KafkaClusterSecurityContext.fromCrd(kafkaAssembly);
+                this.securityContext = KafkaClusterSecurityContext.fromCrd(kafkaAssembly, pfa.getOidcDiscovery());
                 this.kafkaStatus.setClusterSecurity(securityContext.toStatus());
 
                 // NOTE: To correctly propagate any possible errors into the Kafka CR, we have to make sure to fail
@@ -422,7 +424,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
          * @return  CaReconciler instance
          */
         CaReconciler caReconciler()   {
-            return new CaReconciler(reconciliation, kafkaAssembly, config, supplier, certIssuer, passwordGenerator, securityContext);
+            return new CaReconciler(reconciliation, kafkaAssembly, config, supplier, certIssuer, passwordGenerator, pfa, securityContext);
         }
 
         /**
@@ -436,7 +438,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
          */
         Future<ReconciliationState> reconcileCas(Clock clock)    {
             return VertxUtil.toFuture(caReconciler()
-                    .reconcile(clock)
+                    .reconcile(clock, kafkaStatus)
                     .thenApply(cas -> {
                         this.clusterCa = cas.clusterCa();
                         this.clientsCa = cas.clientsCa();
@@ -601,6 +603,36 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
          */
         Future<ReconciliationState> reconcileKafkaExporter(Clock clock)    {
             return VertxUtil.toFuture(kafkaExporterReconciler()
+                    .reconcile(imagePullPolicy, imagePullSecrets, clock))
+                    .map(this);
+        }
+
+        /**
+         * Provider method for Extra Metrics reconciler. Overriding this method can be used to get mocked reconciler.
+         *
+         * @return  Extra Metrics reconciler
+         */
+        ExtraMetricsReconciler extraMetricsReconciler()   {
+            return new ExtraMetricsReconciler(
+                    reconciliation,
+                    config,
+                    supplier,
+                    kafkaAssembly,
+                    versions,
+                    clusterCa,
+                    securityContext);
+        }
+
+        /**
+         * Run the reconciliation pipeline for Extra Metrics
+         *
+         * @param clock The clock for supplying the reconciler with the time instant of each reconciliation cycle.
+         *              That time is used for checking maintenance windows
+         *
+         * @return      Future with Reconciliation State
+         */
+        Future<ReconciliationState> reconcileExtraMetrics(Clock clock)    {
+            return VertxUtil.toFuture(extraMetricsReconciler()
                     .reconcile(pfa.isOpenshift(), imagePullPolicy, imagePullSecrets, clock))
                     .map(this);
         }
@@ -635,7 +667,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
          */
         Future<ReconciliationState> reconcileCruiseControl(Clock clock)    {
             return VertxUtil.toFuture(cruiseControlReconciler()
-                            .reconcile(pfa.isOpenshift(), imagePullPolicy, imagePullSecrets, clock))
+                            .reconcile(imagePullPolicy, imagePullSecrets, clock))
                     .map(this);
         }
 
@@ -660,7 +692,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
          * @return Kafka auto-rebalancing reconciler
          */
         KafkaAutoRebalancingReconciler kafkaAutoRebalancingReconciler() {
-            return new KafkaAutoRebalancingReconciler(reconciliation, kafkaAssembly, supplier, scalingDownBlockedNodes);
+            return new KafkaAutoRebalancingReconciler(reconciliation, kafkaAssembly, supplier, scalingDownBlockedNodes, metrics);
         }
 
         /**
@@ -693,8 +725,8 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
          * @return      Future with Reconciliation State
          */
         Future<ReconciliationState> reconcileEntityOperator(Clock clock)    {
-            return entityOperatorReconciler()
-                    .reconcile(pfa.isOpenshift(), imagePullPolicy, imagePullSecrets, clock)
+            return VertxUtil.toFuture(entityOperatorReconciler()
+                            .reconcile(imagePullPolicy, imagePullSecrets, clock))
                     .map(this);
         }
 
@@ -733,7 +765,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
      */
     @Override
     protected Future<Boolean> delete(Reconciliation reconciliation) {
-        return ReconcilerUtils.withIgnoreRbacError(reconciliation, VertxUtil.toFuture(clusterRoleBindingOperations.reconcile(reconciliation, KafkaResources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()), null)), null)
+        return VertxUtil.toFuture(ReconcilerUtils.withIgnoreRbacError(reconciliation, clusterRoleBindingOperations.reconcile(reconciliation, KafkaResources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()), null), null))
                 .map(Boolean.FALSE); // Return FALSE since other resources are still deleted by garbage collection
     }
 

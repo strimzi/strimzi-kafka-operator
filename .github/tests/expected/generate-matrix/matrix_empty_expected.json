@@ -1,6 +1,6 @@
 [
   {
-    "agent": "cncf-4cpu-16gb-x86-64",
+    "agent": "cncf-ubuntu-8-32-x86",
     "arch": "amd64",
     "pipeline": "custom",
     "profile": "all",

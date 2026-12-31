@@ -4,12 +4,6 @@
  */
 package io.strimzi.systemtest.utils.kafkaUtils;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
 import io.fabric8.kubernetes.api.model.LabelSelector;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.skodjob.kubetest4j.enums.LogLevel;
@@ -36,19 +30,23 @@ import io.strimzi.systemtest.storage.TestStorage;
 import io.strimzi.systemtest.utils.TestKafkaVersion;
 import io.strimzi.systemtest.utils.kubeUtils.controllers.DeploymentUtils;
 import io.strimzi.systemtest.utils.kubeUtils.objects.PodUtils;
+import io.strimzi.systemtest.utils.specific.ClusterSecuritySTUtils;
 import io.strimzi.test.TestUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.hamcrest.CoreMatchers;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.File;
-import java.io.IOException;
 import java.nio.charset.Charset;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static io.strimzi.systemtest.enums.CustomResourceStatus.NotReady;
@@ -282,18 +280,7 @@ public class KafkaUtils {
 
         // the check/describe for a dynamic change is different depending on the property being cluster-wide or per-broker
         if (Scope.valueOf(scope).equals(Scope.CLUSTER_WIDE)) {
-            TestUtils.waitFor("cluster-wide dyn.configuration to change", TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.RECONCILIATION_INTERVAL + Duration.ofSeconds(10).toMillis(), () -> {
-                String result = KafkaCmdClient.describeKafkaBrokerDefaultsUsingPodCli(namespaceName, scraperPodName, bootstrapServer);
-
-                LOGGER.debug("This is cluster-wide dyn.configuration {}", result);
-
-                if (!result.contains(configName + "=" + value)) {
-                    LOGGER.error("Cluster-wide configuration doesn't contain {} with value {}", configName, value);
-                    LOGGER.error("Kafka configuration {}", result);
-                    return false;
-                }
-                return true;
-            });
+            waitForClusterWideConfiguration(namespaceName, scraperPodName, bootstrapServer, configName, value);
         } else {
             for (Pod pod : brokerPods) {
                 TestUtils.waitFor("dyn.configuration to change", TestConstants.GLOBAL_POLL_INTERVAL, TestConstants.RECONCILIATION_INTERVAL + Duration.ofSeconds(10).toMillis(), () -> {
@@ -311,6 +298,16 @@ public class KafkaUtils {
             }
         }
         return true;
+    }
+
+    public static void waitForClusterWideConfiguration(String namespaceName, String scraperPodName, String bootstrapServer,
+                                                       String configName, String value, String... cliOptions) {
+        TestUtils.waitFor("cluster-wide configuration " + configName + "=" + value, TestConstants.GLOBAL_POLL_INTERVAL,
+            TestConstants.RECONCILIATION_INTERVAL + Duration.ofSeconds(10).toMillis(), () -> {
+                String result = KafkaCmdClient.describeKafkaBrokerDefaultsUsingPodCli(namespaceName, scraperPodName, bootstrapServer, cliOptions);
+                LOGGER.debug("Cluster-wide configuration: {}", result);
+                return result.contains(configName + "=" + value);
+            });
     }
 
     /**
@@ -372,24 +369,32 @@ public class KafkaUtils {
         }
     }
 
-    public static String changeOrRemoveKafkaInKRaft(File file, String version) {
-        return changeOrRemoveKafkaConfigurationInKRaft(file, version, null);
+    public static String changeOrRemoveKafkaConfigurationInKRaft(File file, String version, String metadataVersion) {
+        return changeOrRemoveKafkaConfigurationInKRaft(file, version, metadataVersion, null);
     }
 
-    public static String changeOrRemoveKafkaConfigurationInKRaft(File file, String version, String metadataVersion) {
-        YAMLFactory yamlFactory = new YAMLFactory();
-        ObjectMapper mapper = new ObjectMapper();
+    /**
+     * Loads the Kafka and KafkaNodePool resources from the example file and changes the Kafka version, metadata
+     * version, and the internal cluster security annotation of the Kafka resource.
+     *
+     * @param file                          Example file with the KafkaNodePool and Kafka resources
+     * @param version                       Kafka version (null to remove the version and metadata version, empty to keep it unchanged)
+     * @param metadataVersion               Metadata version (null to keep it as is)
+     * @param clusterSecurityAnnotation     Value of the internal cluster security annotation (null to keep the annotations unchanged)
+     *
+     * @return  The modified resources as a YAML string
+     */
+    public static String changeOrRemoveKafkaConfigurationInKRaft(File file, String version, String metadataVersion, String clusterSecurityAnnotation) {
         YAMLMapper yamlMapper = new YAMLMapper();
 
-        try {
-            YAMLParser yamlParser = yamlFactory.createParser(file);
-            List<ObjectNode> objects = mapper.readValues(yamlParser, new TypeReference<ObjectNode>() { }).readAll();
+        try (JsonParser yamlParser = yamlMapper.createParser(file)) {
+            List<ObjectNode> objects = yamlMapper.readValues(yamlParser, ObjectNode.class).readAll();
 
             ObjectNode kafkaResourceNode = objects.get(2);
             ObjectNode kafkaNode = (ObjectNode) kafkaResourceNode.at("/spec/kafka");
 
             ObjectNode entity = (ObjectNode) kafkaResourceNode.at("/spec/entityOperator");
-            entity.set("topicOperator", mapper.createObjectNode());
+            entity.set("topicOperator", yamlMapper.createObjectNode());
 
             if (version == null) {
                 kafkaNode.remove("version");
@@ -403,6 +408,12 @@ public class KafkaUtils {
                 kafkaNode.put("metadataVersion", metadataVersion);
             }
 
+            if (clusterSecurityAnnotation != null) {
+                ObjectNode metadataNode = (ObjectNode) kafkaResourceNode.get("metadata");
+                ObjectNode annotationsNode = metadataNode.has("annotations") ? (ObjectNode) metadataNode.get("annotations") : metadataNode.putObject("annotations");
+                annotationsNode.put(ClusterSecuritySTUtils.INTERNAL_CLUSTER_SECURITY_ANNOTATION, clusterSecurityAnnotation);
+            }
+
             StringBuilder output = new StringBuilder();
 
             for (ObjectNode objectNode : objects) {
@@ -410,8 +421,6 @@ public class KafkaUtils {
             }
 
             return output.toString();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
         }
     }
 
@@ -515,10 +524,17 @@ public class KafkaUtils {
     public static void waitUntilKafkaHasAutoRebalanceState(final String namespaceName,
                                                            final String clusterName,
                                                            final KafkaAutoRebalanceState expectedState) {
+        waitUntilKafkaHasAutoRebalanceState(namespaceName, clusterName, expectedState, TestConstants.GLOBAL_TIMEOUT);
+    }
+
+    public static void waitUntilKafkaHasAutoRebalanceState(final String namespaceName,
+                                                           final String clusterName,
+                                                           final KafkaAutoRebalanceState expectedState,
+                                                           final long timeout) {
         TestUtils.waitFor(
             String.format("Kafka cluster %s/%s and KafkaRebalance state: '%s'", clusterName, namespaceName, expectedState),
             TestConstants.GLOBAL_POLL_INTERVAL,
-            TestConstants.GLOBAL_TIMEOUT,
+            timeout,
             () -> {
                 Kafka kafka = kafkaClient().inNamespace(namespaceName).withName(clusterName).get();
                 if (kafka == null || kafka.getStatus() == null) {
@@ -534,38 +550,65 @@ public class KafkaUtils {
     }
 
     /**
-     * Waits until the Kafka cluster in the given namespace reaches the specified AutoRebalance mode and brokers.
+     * Waits until the Kafka cluster reaches the specified AutoRebalance mode (without broker validation).
      *
-     * @param namespaceName                     The name of the Kubernetes namespace where the Kafka cluster resides.
-     * @param clusterName                       The name of the Kafka cluster.
-     * @param expectedKafkaAutoRebalanceMode    The expected {@link KafkaAutoRebalanceMode} that the Kafka cluster should reach.
-     * @param scalingBrokers                    A list of expected broker IDs that the Kafka cluster should have in AutoRebalance state.
+     * @param namespaceName     The name of the Kubernetes namespace where the Kafka cluster resides.
+     * @param clusterName       The name of the Kafka cluster.
+     * @param expectedMode      The expected {@link KafkaAutoRebalanceMode} to wait for.
+     */
+    public static void waitUntilKafkaHasExpectedAutoRebalanceMode(final String namespaceName,
+                                                                  final String clusterName,
+                                                                  final KafkaAutoRebalanceMode expectedMode) {
+        waitUntilKafkaHasExpectedAutoRebalanceMode(namespaceName, clusterName,
+            String.format("auto-rebalance mode '%s' in status", expectedMode),
+            modeBrokers -> modeBrokers.getMode().equals(expectedMode));
+    }
+
+    /**
+     * Waits until the Kafka cluster reaches the specified AutoRebalance mode with the given broker IDs.
+     *
+     * @param namespaceName     The name of the Kubernetes namespace where the Kafka cluster resides.
+     * @param clusterName       The name of the Kafka cluster.
+     * @param expectedMode      The expected {@link KafkaAutoRebalanceMode} to wait for.
+     * @param scalingBrokers    A list of expected broker IDs.
      */
     public static void waitUntilKafkaHasExpectedAutoRebalanceModeAndBrokers(final String namespaceName,
                                                                             final String clusterName,
-                                                                            final KafkaAutoRebalanceMode expectedKafkaAutoRebalanceMode,
+                                                                            final KafkaAutoRebalanceMode expectedMode,
                                                                             final List<Integer> scalingBrokers) {
+        waitUntilKafkaHasExpectedAutoRebalanceMode(namespaceName, clusterName,
+            String.format("auto-rebalance mode '%s' with brokers %s in status", expectedMode, scalingBrokers),
+            modeBrokers -> modeBrokers.getMode().equals(expectedMode) && modeBrokers.getBrokers().equals(scalingBrokers));
+    }
+
+    /**
+     * Waits until the Kafka cluster in the given namespace has an AutoRebalance mode entry matching the given predicate.
+     *
+     * @param namespaceName     The name of the Kubernetes namespace where the Kafka cluster resides.
+     * @param clusterName       The name of the Kafka cluster.
+     * @param description       Description of what is being waited for (used in logs and timeout messages).
+     * @param modePredicate     Predicate to match against the auto-rebalance mode entries.
+     */
+    public static void waitUntilKafkaHasExpectedAutoRebalanceMode(final String namespaceName,
+                                                                  final String clusterName,
+                                                                  final String description,
+                                                                  final Predicate<KafkaAutoRebalanceStatusBrokers> modePredicate) {
         TestUtils.waitFor(
-            String.format("Kafka cluster %s/%s and KafkaRebalance mode '%s' with brokers %s",
-                namespaceName, clusterName, expectedKafkaAutoRebalanceMode, scalingBrokers),
+            description,
             TestConstants.GLOBAL_POLL_INTERVAL,
             TestConstants.GLOBAL_TIMEOUT,
             () -> {
                 final Kafka kafka = kafkaClient().inNamespace(namespaceName).withName(clusterName).get();
-                if (kafka == null || kafka.getStatus() == null || kafka.getStatus().getAutoRebalance() == null) {
-                    return false; // Kafka cluster, its status, or AutoRebalance status is not available
-                }
-
-                final List<KafkaAutoRebalanceStatusBrokers> autoRebalanceModeBrokersList = kafka.getStatus().getAutoRebalance().getModes();
-                if (autoRebalanceModeBrokersList == null) {
+                if (kafka == null || kafka.getStatus() == null || kafka.getStatus().getAutoRebalance() == null
+                        || kafka.getStatus().getAutoRebalance().getModes() == null) {
                     return false;
                 }
 
-                return autoRebalanceModeBrokersList.stream()
-                    .anyMatch(modeBrokers -> modeBrokers.getMode().equals(expectedKafkaAutoRebalanceMode)
-                        && modeBrokers.getBrokers().equals(scalingBrokers));
-            }
+                return kafka.getStatus().getAutoRebalance().getModes().stream().anyMatch(modePredicate);
+            },
+            () -> LOGGER.error("Timed out waiting for Kafka {}/{}: {}", namespaceName, clusterName, description)
         );
+        LOGGER.info("Kafka {}/{} successfully reached: {}", namespaceName, clusterName, description);
     }
 
     /**

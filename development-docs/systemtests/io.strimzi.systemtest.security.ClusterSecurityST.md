@@ -17,11 +17,13 @@
 
 | Step | Action | Result |
 | - | - | - |
-| 1. | Deploy Kafka with specified encryption and authentication (including Entity Operator and Cruise Control). | The cluster is ready with the requested security configuration. |
-| 2. | Create a TLS user with ACLs and send and consume messages over mTLS. | The messages are authorized, sent, and consumed successfully. |
-| 3. | Change dynamic Kafka configuration. | The configuration is applied without rolling the Kafka pods. |
-| 4. | Change read-only Kafka configuration. | The Kafka controllers and brokers roll and remain functional. |
-| 5. | Run a Kafka rebalance. | Cruise Control completes the rebalance. |
+| 1. | Deploy Kafka with specified encryption and authentication (including Entity Operator, Cruise Control, Kafka Exporter and Extra Metrics). | The cluster is ready with the requested security configuration. |
+| 2. | Verify that Kafka Exporter connects to Kafka using the requested security configuration. | The Kafka Exporter Deployment is ready and Kafka Exporter reports the Kafka brokers. |
+| 3. | Verify that Extra Metrics connects to Kafka using the requested security configuration. | The Extra Metrics Deployment is ready and Extra Metrics reports a successful collection from Kafka. |
+| 4. | Create a TLS user with ACLs and send and consume messages over mTLS. | The messages are authorized, sent, and consumed successfully. |
+| 5. | Change dynamic Kafka configuration. | The configuration is applied without rolling the Kafka pods. |
+| 6. | Change read-only Kafka configuration. | The Kafka controllers and brokers roll and remain functional. |
+| 7. | Run a Kafka rebalance. | Cruise Control completes the rebalance. |
 
 **Labels:**
 

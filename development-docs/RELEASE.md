@@ -39,6 +39,9 @@ The release process should normally look like this:
     * Go to Maven Central > Publish and publish the release artifacts
     * Because GitHub Actions doesn't support retaining builds forever, the workflow push OCI image with Java binaries into GHCR to make them available forever
 11. Create a GitHub tag and release based on the release branch. Attach the release artifacts and docs as downloaded from the GitHub Actions.
+    * Also attach the attestation bundle `release-<version>.intoto.jsonl` and the `sbom.tar.gz` archive from the `release-operators-<version>.tar` artifact of the release workflow.
+      The `attest` job adds these files to that artifact. Attach them **without changing the file names**:
+      the `.intoto.jsonl` name is what the OpenSSF Scorecard `Signed-Releases` check looks for, and the README tells users to verify the release archives with `gh attestation verify <archive> --bundle release-<version>.intoto.jsonl`.
     * For GAs, prepare steps 13 and 14 before creating the release in GitHub.
     * For RCs, the tag should be named with the RC suffix, e.g. `0.45.0-rc1`
 12. _(only for RCs, not for GAs) Run system tests workflow. For more details see [Running System Tests workflow](#running-system-tests-workflow) section.
@@ -70,11 +73,12 @@ The release process should normally look like this:
     * Update the `install`, `examples` and `helm-chart` directories in the `main` branch with the newly released files
     * Update the checksums for released files in `.checksums`
 
-15. _(only for GA, not for RCs)_ Publicise the release on the `strimzi-users` mailing list, `strimzi` Slack channel and social accounts
+15. Publicise the release, both GA and RCs, on the `cncf-strimzi-users` and `cncf-strimzi-dev` mailing lists, and Slack channel. But only GA on social accounts.
 16. _(only for GA, not for RCs)_ Update the Strimzi manifest files in Operator Hub [community operators](https://github.com/k8s-operatorhub/community-operators) repository and submit a pull request upstream. You can find more details in the [Operators Catalog](#operators-catalog) section at the bottom of this documentation.
 17. _(only for GA, not for RCs)_ Add the new version to the `systemtest/src/test/resources/upgrade/BundleUpgrade.yaml` file for the upgrade tests
 18. _(only for GA, not for RCs)_ Add the new version to the `systemtest/src/test/resources/upgrade/BundleDowngrade.yaml` file and remove the old one for the downgrade tests
 19. _(only for GA, not for RCs)_ Add the new version to the `systemtest/src/test/resources/upgrade/OlmUpgrade.yaml` file for the OLM upgrade tests
+20. Revisit [self-assessment](../SECURITY-SELF-ASSESSMENT.md) and [assurance-case](../SECURITY-ASSURANCE-CASE.md) docs and update if needed.
 
 ## Updating Kafka Bridge version
 
@@ -94,6 +98,12 @@ After releasing RC, we need to run the System tests:
 * upgrade (only one time by setting the latest supported Kafka version)
 * regression (multiple times, one for each supported Kafka version)
 * regression-fg (multiple times, one for each supported Kafka version)
+
+The upgrade, regression, and regression-fg pipelines should be run with the default internal cluster configuration settings (TLS + mTLS).
+And at least for one of the Kafka versions with the following combinations:
+* No encryption + no authentication (none + none)
+* No encryption + and Service Account-based authentication (none + service-account)
+* Encryption + and Service Account-based authentication (TLS + service-account)
 
 Run them manually in GitHub Actions UI:
 

@@ -65,6 +65,7 @@ import io.strimzi.api.kafka.model.kafka.KafkaSpec;
 import io.strimzi.api.kafka.model.kafka.Storage;
 import io.strimzi.api.kafka.model.kafka.cruisecontrol.CruiseControlResources;
 import io.strimzi.api.kafka.model.kafka.exporter.KafkaExporterResources;
+import io.strimzi.api.kafka.model.kafka.extrametrics.ExtraMetricsResources;
 import io.strimzi.api.kafka.model.kafka.listener.GenericKafkaListener;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerAuthenticationTls;
 import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
@@ -219,6 +220,7 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
     private QuotasPlugin quotas;
     /* test */ KafkaConfiguration configuration;
     private KafkaClusterSecurityContext securityContext;
+    private KafkaClusterDeployedComponents deployedComponents;
     private final boolean inPlaceResizing;
     private final boolean inPlaceResizingWaitForDeferred;
 
@@ -298,6 +300,7 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
         result.clusterId = clusterId;
         result.nodePools = pools;
         result.securityContext = securityContext;
+        result.deployedComponents = KafkaClusterDeployedComponents.fromCrd(kafka);
 
         // This also validates that the Kafka version is supported
         result.kafkaVersion = versions.supportedVersion(kafkaClusterSpec.getVersion());
@@ -1317,7 +1320,7 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
             }
             StrimziSubject subject = buildKafkaNodeCertsSubject(node, externalBootstrapDnsName, externalDnsNames);
 
-            futureList.add(clusterCa.maybeCopyOrGenerateServerCerts(reconciliation, podName, subject, existingCertAndKey, isMaintenanceTimeWindowsSatisfied, true)
+            futureList.add(clusterCa.maybeCopyOrGenerateServerCerts(reconciliation, podName, subject, existingCertAndKey, isMaintenanceTimeWindowsSatisfied, true, labels)
                     .thenApply(certAndKey -> Map.entry(podName, certAndKey))
                     .toCompletableFuture());
         });
@@ -1752,6 +1755,7 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
         NetworkPolicyPeer kafkaClusterPeer = NetworkPolicyUtils.createPeer(labels.strimziSelectorLabels().toMap());
         NetworkPolicyPeer entityOperatorPeer = NetworkPolicyUtils.createPeer(Map.of(Labels.STRIMZI_NAME_LABEL, KafkaResources.entityOperatorDeploymentName(cluster)));
         NetworkPolicyPeer kafkaExporterPeer = NetworkPolicyUtils.createPeer(Map.of(Labels.STRIMZI_NAME_LABEL, KafkaExporterResources.componentName(cluster)));
+        NetworkPolicyPeer extraMetricsPeer = NetworkPolicyUtils.createPeer(Map.of(Labels.STRIMZI_NAME_LABEL, ExtraMetricsResources.componentName(cluster)));
         NetworkPolicyPeer cruiseControlPeer = NetworkPolicyUtils.createPeer(Map.of(Labels.STRIMZI_NAME_LABEL, CruiseControlResources.componentName(cluster)));
 
         // List of network policy rules for all ports
@@ -1762,8 +1766,8 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
         rules.add(NetworkPolicyUtils.createIngressRule(CONTROLPLANE_PORT, List.of(kafkaClusterPeer, clusterOperatorPeer)));
 
         // Replication rule covers the replication listener.
-        // Replication listener is used by Kafka but also by our own tools => Operators, Cruise Control, and Kafka Exporter
-        rules.add(NetworkPolicyUtils.createIngressRule(REPLICATION_PORT, List.of(clusterOperatorPeer, kafkaClusterPeer, entityOperatorPeer, kafkaExporterPeer, cruiseControlPeer)));
+        // Replication listener is used by Kafka but also by our own tools => Operators, Cruise Control, Kafka Exporter and Extra Metrics
+        rules.add(NetworkPolicyUtils.createIngressRule(REPLICATION_PORT, List.of(clusterOperatorPeer, kafkaClusterPeer, entityOperatorPeer, kafkaExporterPeer, extraMetricsPeer, cruiseControlPeer)));
 
         // KafkaAgent rule covers the KafkaAgent listener.
         // KafkaAgent listener is used by our own tool => Operators
@@ -1866,11 +1870,11 @@ public class KafkaCluster extends AbstractModel implements SupportsMetrics, Supp
      * @return  String with the Kafka broker configuration
      */
     private String generatePerBrokerConfiguration(NodeRef node, KafkaPool pool, Map<Integer, Map<String, String>> advertisedHostnames, Map<Integer, Map<String, String>> advertisedPorts, boolean cordoned)   {
-        return new KafkaBrokerConfigurationBuilder(reconciliation, node, securityContext)
+        return new KafkaBrokerConfigurationBuilder(reconciliation, node, securityContext, deployedComponents)
                 .withRackId(rack)
                 .withKRaft(cluster, namespace, nodes())
                 .withKRaftMetadataLogDir(VolumeUtils.kraftMetadataPath(pool.storage))
-                .withCordonedLogDirs(cordoned, kafkaVersion)
+                .withCordonedLogDirs(cordoned)
                 .withLogDirs(VolumeUtils.createVolumeMounts(pool.storage, false))
                 .withListeners(cluster,
                         namespace,

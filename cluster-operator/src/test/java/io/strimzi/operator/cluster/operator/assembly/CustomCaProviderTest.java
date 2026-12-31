@@ -5,6 +5,7 @@
 package io.strimzi.operator.cluster.operator.assembly;
 
 import io.fabric8.kubernetes.api.model.Secret;
+import io.strimzi.api.kafka.model.common.CertificateManagerType;
 import io.strimzi.api.kafka.model.kafka.Kafka;
 import io.strimzi.api.kafka.model.kafka.KafkaBuilder;
 import io.strimzi.api.kafka.model.kafka.KafkaResources;
@@ -13,7 +14,6 @@ import io.strimzi.api.kafka.model.kafka.listener.KafkaListenerType;
 import io.strimzi.certs.OpenSslCertIssuer;
 import io.strimzi.certs.StrimziSubject;
 import io.strimzi.operator.cluster.ResourceUtils;
-import io.strimzi.operator.cluster.model.AbstractModel;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.ca.Ca;
 import io.strimzi.operator.common.ca.CaConfig;
@@ -34,13 +34,14 @@ import java.util.concurrent.CompletionException;
 
 import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.startsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class CustomCaProviderTest {
     private static final String NAMESPACE = "test";
     private static final String NAME = "my-cluster";
-    private static final CaConfig CA_CONFIG = new CaConfig(100, 10, false, false);
+    private static final CaConfig CA_CONFIG = new CaConfig(100, 10, 4096, false, false, CertificateManagerType.STRIMZI);
     private final static OpenSslCertIssuer CERT_ISSUER = new OpenSslCertIssuer();
     private static final Kafka KAFKA = new KafkaBuilder()
             .withNewMetadata()
@@ -88,15 +89,15 @@ public class CustomCaProviderTest {
         Instant now = Instant.now();
         ZonedDateTime notBefore = now.truncatedTo(ChronoUnit.SECONDS).atZone(Clock.systemUTC().getZone());
         ZonedDateTime notAfter = now.plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).atZone(Clock.systemUTC().getZone());
-        CERT_ISSUER.generateRootCaCert(sbj, rootKey, rootCert, notBefore, notAfter, 1);
+        CERT_ISSUER.generateRootCaCert(sbj, rootKey, rootCert, notBefore, notAfter, 1, 4096);
 
         // Generate an intermediate cert
         StrimziSubject intermediateSubject1 = new StrimziSubject.Builder().withCommonName("IntermediateCn1").withOrganizationName("MyOrganization").build();
-        CERT_ISSUER.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject1, intermediateKey1, intermediateCert1, notBefore, notAfter, 1);
+        CERT_ISSUER.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject1, intermediateKey1, intermediateCert1, notBefore, notAfter, 1, 4096);
 
         // Generate an additional intermediate cert
         StrimziSubject intermediateSubject2 = new StrimziSubject.Builder().withCommonName("IntermediateCn2").withOrganizationName("MyOrganization").build();
-        CERT_ISSUER.generateIntermediateCaCert(intermediateKey1, intermediateCert1, intermediateSubject2, intermediateKey2, intermediateCert2, notBefore, notAfter, 1);
+        CERT_ISSUER.generateIntermediateCaCert(intermediateKey1, intermediateCert1, intermediateSubject2, intermediateKey2, intermediateCert2, notBefore, notAfter, 1, 4096);
 
         String caKey = Base64.getEncoder().encodeToString(Files.readAllBytes(rootKey.toPath()));
 
@@ -112,13 +113,13 @@ public class CustomCaProviderTest {
             validCombinedPem = Base64.getEncoder().encodeToString(combinedPem.getBytes(StandardCharsets.US_ASCII));
         }
 
-        Secret initialClusterCaKeySecret = ResourceUtils.createInitialCaKeySecret(NAMESPACE, NAME, AbstractModel.clusterCaKeySecretName(NAME), caKey)
+        Secret initialClusterCaKeySecret = ResourceUtils.createInitialCaKeySecret(NAMESPACE, NAME, KafkaResources.clusterCaKeySecretName(NAME), caKey)
                 .edit()
                 .editMetadata()
                     .addToAnnotations(Ca.ANNO_STRIMZI_IO_CA_KEY_GENERATION, "3")
                 .endMetadata()
                 .build();
-        Secret initialClusterCaCertSecret = ResourceUtils.createInitialCaCertSecret(NAMESPACE, NAME, AbstractModel.clusterCaCertSecretName(NAME), validCombinedPem, null, null)
+        Secret initialClusterCaCertSecret = ResourceUtils.createInitialCaCertSecret(NAMESPACE, NAME, KafkaResources.clusterCaCertificateSecretName(NAME), validCombinedPem, null, null)
                 .edit()
                 .editMetadata()
                     .addToAnnotations(Ca.ANNO_STRIMZI_IO_CA_CERT_GENERATION, "5")
@@ -162,15 +163,15 @@ public class CustomCaProviderTest {
         Instant now = Instant.now();
         ZonedDateTime notBefore = now.truncatedTo(ChronoUnit.SECONDS).atZone(Clock.systemUTC().getZone());
         ZonedDateTime notAfter = now.plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).atZone(Clock.systemUTC().getZone());
-        CERT_ISSUER.generateRootCaCert(sbj, rootKey, rootCert, notBefore, notAfter, 1);
+        CERT_ISSUER.generateRootCaCert(sbj, rootKey, rootCert, notBefore, notAfter, 1, 4096);
 
         // Generate an intermediate cert
         StrimziSubject intermediateSubject1 = new StrimziSubject.Builder().withCommonName("IntermediateCn1").withOrganizationName("MyOrganization").build();
-        CERT_ISSUER.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject1, intermediateKey1, intermediateCert1, notBefore, notAfter, 1);
+        CERT_ISSUER.generateIntermediateCaCert(rootKey, rootCert, intermediateSubject1, intermediateKey1, intermediateCert1, notBefore, notAfter, 1, 4096);
 
         // Generate an additional intermediate cert
         StrimziSubject intermediateSubject2 = new StrimziSubject.Builder().withCommonName("IntermediateCn2").withOrganizationName("MyOrganization").build();
-        CERT_ISSUER.generateIntermediateCaCert(intermediateKey1, intermediateCert1, intermediateSubject2, intermediateKey2, intermediateCert2, notBefore, notAfter, 1);
+        CERT_ISSUER.generateIntermediateCaCert(intermediateKey1, intermediateCert1, intermediateSubject2, intermediateKey2, intermediateCert2, notBefore, notAfter, 1, 4096);
 
         String caKey = Base64.getEncoder().encodeToString(Files.readAllBytes(rootKey.toPath()));
 
@@ -187,18 +188,18 @@ public class CustomCaProviderTest {
         }
 
 
-        Secret initialClusterCaKeySecret = ResourceUtils.createInitialCaKeySecret(NAMESPACE, NAME, AbstractModel.clusterCaKeySecretName(NAME), caKey);
-        Secret initialClusterCaCertSecret = ResourceUtils.createInitialCaCertSecret(NAMESPACE, NAME, AbstractModel.clusterCaCertSecretName(NAME), invalidCombinedPem, null, null);
+        Secret initialClusterCaKeySecret = ResourceUtils.createInitialCaKeySecret(NAMESPACE, NAME, KafkaResources.clusterCaKeySecretName(NAME), caKey);
+        Secret initialClusterCaCertSecret = ResourceUtils.createInitialCaCertSecret(NAMESPACE, NAME, KafkaResources.clusterCaCertificateSecretName(NAME), invalidCombinedPem, null, null);
 
         CustomCaProvider clusterCaProvider = new CustomCaProvider(Reconciliation.DUMMY_RECONCILIATION, Ca.CaRole.CLUSTER_CA, CA_CONFIG, KAFKA, null, null, initialClusterCaCertSecret, initialClusterCaKeySecret);
         Exception clusterCaException = assertThrows(RuntimeException.class, () -> clusterCaProvider.createAndReconcileCa().toCompletableFuture().join());
-        assertThat(clusterCaException.getMessage(), is("User supplied Cluster CA cert chain ca.crt is not valid. Certificates must be provided in the correct order."));
+        assertThat(clusterCaException.getMessage(), startsWith("User supplied Cluster CA cert chain ca.crt is not valid. Certificates must be provided in the correct order and the chain must be complete. Reason: NO_TRUST_ANCHOR"));
 
         Secret initialClientsCaKeySecret = ResourceUtils.createInitialCaKeySecret(NAMESPACE, NAME, KafkaResources.clientsCaKeySecretName(NAME), caKey);
         Secret initialClientsCaCertSecret = ResourceUtils.createInitialCaCertSecret(NAMESPACE, NAME, KafkaResources.clientsCaCertificateSecretName(NAME), invalidCombinedPem, null, null);
 
         CustomCaProvider clientsCaProvider = new CustomCaProvider(Reconciliation.DUMMY_RECONCILIATION, Ca.CaRole.CLIENTS_CA, CA_CONFIG, KAFKA, null, null, initialClientsCaCertSecret, initialClientsCaKeySecret);
         Exception clientsCaException = assertThrows(RuntimeException.class, () -> clientsCaProvider.createAndReconcileCa().toCompletableFuture().join());
-        assertThat(clientsCaException.getMessage(), is("User supplied Clients CA cert chain ca.crt is not valid. Certificates must be provided in the correct order."));
+        assertThat(clientsCaException.getMessage(), startsWith("User supplied Clients CA cert chain ca.crt is not valid. Certificates must be provided in the correct order and the chain must be complete. Reason: NO_TRUST_ANCHOR"));
     }
 }

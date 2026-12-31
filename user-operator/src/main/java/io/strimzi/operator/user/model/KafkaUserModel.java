@@ -9,6 +9,7 @@ import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.SecretBuilder;
+import io.strimzi.api.kafka.model.common.CertificateManagerType;
 import io.strimzi.api.kafka.model.user.KafkaUser;
 import io.strimzi.api.kafka.model.user.KafkaUserAuthentication;
 import io.strimzi.api.kafka.model.user.KafkaUserAuthorizationSimple;
@@ -225,6 +226,7 @@ public class KafkaUserModel {
      * @param userSecret            Secret with the user certificate
      * @param caValidityDays        The default number of days (configured in Clients CA) the certificate should be valid for.
      * @param caRenewalDays         The default renewal days (configured in Clients CA).
+     * @param caKeySize             The default RSA key size in bits (configured in Clients CA).
      * @param maintenanceWindows    List of configured maintenance windows
      * @param clock                 The clock for supplying the reconciler with the time instant of each reconciliation cycle.
      *                              That time is used for checking maintenance windows
@@ -232,10 +234,9 @@ public class KafkaUserModel {
      *
      * @return CompletionStage with empty result
      */
-    @SuppressWarnings("checkstyle:BooleanExpressionComplexity")
     public CompletionStage<Void> maybeGenerateCertificates(Reconciliation reconciliation, CertIssuer certIssuer, PasswordGenerator passwordGenerator,
                                                      Secret clientsCaCertSecret, Secret clientsCaKeySecret, Secret userSecret, int caValidityDays,
-                                                     int caRenewalDays, List<String> maintenanceWindows, Clock clock, boolean generatePkcs12Stores) {
+                                                     int caRenewalDays, int caKeySize, List<String> maintenanceWindows, Clock clock, boolean generatePkcs12Stores) {
         // in case that validityDays and renewalDays are configured inside the authentication part of KafkaUser,
         // use those instead of default Clients CA configuration
         // we are checking it here as we have all needed information about the KafkaUser configuration and also default configuration of Clients CA
@@ -252,8 +253,9 @@ public class KafkaUserModel {
                 passwordGenerator,
                 clientsCaCertSecret,
                 clientsCaKeySecret,
-                new CaConfig(validityDays, renewalDays, false, generatePkcs12Stores)
+                new CaConfig(validityDays, renewalDays, caKeySize, false, generatePkcs12Stores, CertificateManagerType.STRIMZI)
         );
+
         this.caCert = clientsCa.currentCaCertBase64();
 
         CertAndKey existingUserCertAndKey = null;
@@ -273,7 +275,7 @@ public class KafkaUserModel {
             }
         }
 
-        return clientsCa.maybeCopyOrGenerateClientCert(reconciliation, name, existingUserCertAndKey, Util.isMaintenanceTimeWindowsSatisfied(reconciliation, maintenanceWindows, clock.instant()))
+        return clientsCa.maybeCopyOrGenerateClientCert(reconciliation, name, name, existingUserCertAndKey, Util.isMaintenanceTimeWindowsSatisfied(reconciliation, maintenanceWindows, clock.instant()), labels)
                 .thenApply(certAndKey -> {
                     userCertAndKey = certAndKey;
                     return null;
@@ -332,7 +334,7 @@ public class KafkaUserModel {
             // CA private key secret exists, but does not have the ca.crt key
             throw new InvalidCertificateException("The Clients CA Key Secret is missing the ca.key file");
         }
-        CertificateUtils.validateUserCaCertChain(reconciliation, Ca.CaRole.CLIENTS_CA, clientsCaCertSecret.getData());
+        CertificateUtils.validateCaCertChain(reconciliation, Ca.CaRole.CLIENTS_CA, clientsCaCertSecret.getData());
     }
 
     /**

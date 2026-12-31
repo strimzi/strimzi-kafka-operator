@@ -131,11 +131,31 @@ public class BatchingTopicController {
     }
 
     private void deleteInternal(List<ReconcilableTopic> reconcilableTopics, boolean onDeletePath) {
-        metricsHolder.reconciliationsCounter(config.watchedNamespace()).increment(reconcilableTopics.size());
-        var managedToDelete = reconcilableTopics.stream().filter(reconcilableTopic -> {
+        // A KafkaTopic not matched by the selector is ignored, as on the upsert path,
+        // so its deletion must not delete the topic in Kafka.
+        var selected = reconcilableTopics.stream().filter(reconcilableTopic -> {
+            var kt = reconcilableTopic.kt();
+            if (!matchesSelector(selector, kt.getMetadata().getLabels())) {
+                forgetReconcilableTopic(reconcilableTopic);
+                LOGGER.debugCr(reconcilableTopic.reconciliation(), "Ignoring deletion of KafkaTopic with labels {} not selected by selector {}",
+                    kt.getMetadata().getLabels(), selector);
+                return false;
+            }
+            return true;
+        }).toList();
+        metricsHolder.reconciliationsCounter(config.watchedNamespace()).increment(selected.size());
+        var managedToDelete = selected.stream().filter(reconcilableTopic -> {
             if (TopicOperatorUtil.isManaged(reconcilableTopic.kt())) {
                 var e = validate(reconcilableTopic);
                 if (e.isRightEqual(true)) {
+                    var managing = validateSingleManagingResource(reconcilableTopic);
+                    if (!managing.isRight()) {
+                        // Another KafkaTopic manages this topic, so the topic must not be deleted in Kafka
+                        LOGGER.infoCr(reconcilableTopic.reconciliation(),
+                            "Not deleting topic '{}' from Kafka: {}", reconcilableTopic.topicName(), managing.left().getMessage());
+                        deleteUnmanagedTopic(reconcilableTopic);
+                        return false;
+                    }
                     // adminDelete, removeFinalizer, forgetTopic, updateStatus
                     return true;
                 } else if (e.isRightEqual(false)) {
@@ -151,7 +171,7 @@ public class BatchingTopicController {
             }
         });
 
-        deleteManagedTopics(reconcilableTopics, onDeletePath, managedToDelete);
+        deleteManagedTopics(selected, onDeletePath, managedToDelete);
     }
 
     private Either<TopicOperatorException, Boolean> validate(ReconcilableTopic reconcilableTopic) {
@@ -493,7 +513,7 @@ public class BatchingTopicController {
                 var specValueStr = TopicOperatorUtil.configValueAsString(specConfigEntry.getKey(), specConfigEntry.getValue());
                 var kafkaConfigEntry = configs.get(key);
                 if (kafkaConfigEntry == null
-                    || !Objects.equals(specValueStr, kafkaConfigEntry.value())) {
+                    || !configValuesEqual(specValueStr, kafkaConfigEntry)) {
                     alterConfigOps.add(new AlterConfigOp(
                         new ConfigEntry(key, specValueStr),
                         AlterConfigOp.OpType.SET));
@@ -512,6 +532,22 @@ public class BatchingTopicController {
                 AlterConfigOp.OpType.DELETE));
         }
         return alterConfigOps;
+    }
+
+    /* test */ static boolean configValuesEqual(String specValue, ConfigEntry kafkaEntry) {
+        if (Objects.equals(specValue, kafkaEntry.value())) {
+            return true;
+        } else if (kafkaEntry.type() == ConfigEntry.ConfigType.DOUBLE && specValue != null && kafkaEntry.value() != null) {
+            try {
+                // Kafka can return an equivalent double using a different string representation.
+                return Double.parseDouble(specValue) == Double.parseDouble(kafkaEntry.value());
+            } catch (NumberFormatException e) {
+                // Leave invalid values to Kafka's existing configuration validation.
+                return false;
+            }
+        } else {
+            return false;
+        }
     }
 
     /**

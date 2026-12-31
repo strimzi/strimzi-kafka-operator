@@ -8,7 +8,6 @@ import io.fabric8.kubernetes.api.model.LabelSelector;
 import io.fabric8.kubernetes.api.model.LabelSelectorBuilder;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.skodjob.kubetest4j.resources.KubeResourceManager;
-import io.skodjob.kubetest4j.resources.ResourceItem;
 import io.strimzi.api.kafka.model.common.Constants;
 import io.strimzi.api.kafka.model.connect.KafkaConnect;
 import io.strimzi.api.kafka.model.connect.KafkaConnectBuilder;
@@ -30,7 +29,6 @@ import io.strimzi.systemtest.Environment;
 import io.strimzi.systemtest.TestConstants;
 import io.strimzi.systemtest.kafkaclients.ClientsAuthentication;
 import io.strimzi.systemtest.labels.LabelSelectors;
-import io.strimzi.systemtest.resources.CrdClients;
 import io.strimzi.systemtest.resources.operator.ClusterOperatorConfiguration;
 import io.strimzi.systemtest.storage.TestStorage;
 import io.strimzi.systemtest.templates.crd.KafkaConnectTemplates;
@@ -77,7 +75,6 @@ import static io.strimzi.systemtest.Environment.TEST_SUITE_NAMESPACE;
 import static io.strimzi.systemtest.TestConstants.CO_NAMESPACE;
 import static io.strimzi.systemtest.TestConstants.DEFAULT_SINK_FILE_PATH;
 import static io.strimzi.systemtest.TestConstants.PATH_TO_KAFKA_TOPIC_CONFIG;
-import static io.strimzi.systemtest.TestConstants.PATH_TO_PACKAGING;
 import static io.strimzi.systemtest.TestConstants.PATH_TO_PACKAGING_EXAMPLES;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
@@ -107,7 +104,6 @@ public class AbstractKRaftUpgradeST extends AbstractST {
     protected static final String TOPIC_NAME = "my-topic";
     protected static final String USER_NAME = "my-user";
     protected static final int UPGRADE_TOPIC_COUNT = 20;
-    protected static final int BTO_KAFKA_TOPICS_ONLY_COUNT = 3;
 
     protected final LabelSelector controllerSelector = LabelSelectors.nodePoolLabelSelector(CLUSTER_NAME, CONTROLLER_NODE_NAME, ProcessRoles.CONTROLLER);
     protected final LabelSelector brokerSelector = LabelSelectors.nodePoolLabelSelector(CLUSTER_NAME, BROKER_NODE_NAME, ProcessRoles.BROKER);
@@ -159,7 +155,11 @@ public class AbstractKRaftUpgradeST extends AbstractST {
 
         // 6. Wait for components to roll
         maybeWaitForRollingUpdate(testStorage.getNamespaceName(), upgradeKafkaVersion);
+
+        // 7. Log images of Pods and check that all components (excluding Connect because of custom image) have right images
+        //    The Kafka version is pinned in the Kafka CR and not changed by this procedure, so the Pods stay on it
         logComponentsPodImagesWithConnect(testStorage.getNamespaceName());
+        checkAllComponentsImages(testStorage.getNamespaceName(), upgradeDowngradeData, upgradeKafkaVersion.getVersion());
 
         verifyPostUpgradeOrDowngradeProcedure(testStorage, upgradeDowngradeData);
     }
@@ -260,6 +260,8 @@ public class AbstractKRaftUpgradeST extends AbstractST {
 
         this.deployCoWithWaitForReadiness(clusterOperatorNamespaceName, testStorage.getNamespaceName(), upgradeData);
         this.deployKafkaClusterWithWaitForReadiness(testStorage.getNamespaceName(), upgradeData, upgradeKafkaVersion);
+        verifyClusterSecurityStatus(testStorage.getNamespaceName());
+
         this.deployKafkaUserWithWaitForReadiness(testStorage.getNamespaceName(), upgradeData);
         this.deployKafkaTopicWithWaitForReadiness(testStorage.getNamespaceName(), upgradeData);
 
@@ -354,14 +356,8 @@ public class AbstractKRaftUpgradeST extends AbstractST {
                 KubeResourceManager.get().createResourceWithWait(
                     KafkaNodePoolTemplates.controllerPoolPersistentStorage(componentsNamespaceName, CONTROLLER_NODE_NAME, CLUSTER_NAME, 3).build(),
                     KafkaNodePoolTemplates.brokerPoolPersistentStorage(componentsNamespaceName, BROKER_NODE_NAME, CLUSTER_NAME, 3).build(),
+                    // The Cluster Security annotation is set by the template based on the configuration of the whole test run
                     KafkaTemplates.kafka(componentsNamespaceName, CLUSTER_NAME, 3)
-                        // The operator is upgraded / downgraded underneath this cluster. Older operators do not know
-                        // the Cluster Security annotation and would reconcile the cluster back to the default TLS and
-                        // mTLS configuration. So these tests always run with the default configuration and drop any
-                        // annotation added based on the Cluster Security configuration of the whole test run.
-                        .editMetadata()
-                            .removeFromAnnotations(ClusterSecuritySTUtils.INTERNAL_CLUSTER_SECURITY_ANNOTATION)
-                        .endMetadata()
                         .editSpec()
                             .editKafka()
                                 .withVersion(upgradeKafkaVersion.getVersion())
@@ -377,9 +373,9 @@ public class AbstractKRaftUpgradeST extends AbstractST {
 
                 // Change kafka version of it's empty (null is for remove the version)
                 if (upgradeKafkaVersion == null) {
-                    kafkaCr = KafkaUtils.changeOrRemoveKafkaInKRaft(kafkaYaml, null);
+                    kafkaCr = KafkaUtils.changeOrRemoveKafkaConfigurationInKRaft(kafkaYaml, null, null, clusterSecurityAnnotationIfNeeded());
                 } else {
-                    kafkaCr = KafkaUtils.changeOrRemoveKafkaConfigurationInKRaft(kafkaYaml, upgradeKafkaVersion.getVersion(), upgradeKafkaVersion.getMetadataVersion());
+                    kafkaCr = KafkaUtils.changeOrRemoveKafkaConfigurationInKRaft(kafkaYaml, upgradeKafkaVersion.getVersion(), upgradeKafkaVersion.getMetadataVersion(), clusterSecurityAnnotationIfNeeded());
                 }
 
                 KubeResourceManager.get().kubeCmdClient().inNamespace(componentsNamespaceName).applyContent(kafkaCr);
@@ -431,7 +427,8 @@ public class AbstractKRaftUpgradeST extends AbstractST {
         if (!KubeResourceManager.get().kubeCmdClient().inNamespace(testStorage.getNamespaceName())
             .getResourcesAsYaml(getResourceApiVersion(KafkaConnect.RESOURCE_PLURAL)).contains(CLUSTER_NAME)) {
             if (acrossUpgradeData.getFromVersion().equals("HEAD")) {
-                KubeResourceManager.get().createResourceWithWait(KafkaConnectTemplates.kafkaConnectWithFilePlugin(testStorage.getNamespaceName(), CLUSTER_NAME, 1)
+                KubeResourceManager.get().createResourceWithWait(KafkaConnectTemplates.kafkaConnectWithFilePlugin(testStorage.getNamespaceName(), CLUSTER_NAME, 1,
+                        Environment.getConnectFileSinkPluginDefaultUrl(upgradeKafkaVersion.getVersion()))
                     .editMetadata()
                         .addToAnnotations(Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES, "true")
                     .endMetadata()
@@ -459,7 +456,7 @@ public class AbstractKRaftUpgradeST extends AbstractST {
                         .withName("file-plugin")
                         .withArtifacts(
                             new JarArtifactBuilder()
-                                .withUrl(Environment.ST_FILE_PLUGIN_URL)
+                                .withUrl(Environment.getConnectFileSinkPluginDefaultUrl(upgradeKafkaVersion.getVersion()))
                                 .build())
                         .build()
                     )
@@ -598,64 +595,49 @@ public class AbstractKRaftUpgradeST extends AbstractST {
         });
     }
 
-    protected void changeKafkaVersion(final String componentsNamespaceName, CommonVersionModificationData versionModificationData) throws IOException {
-        changeKafkaVersion(componentsNamespaceName, versionModificationData, false);
-    }
-
     /**
-     * Method for changing Kafka `version` and `metadataVersion` fields in Kafka CR based on the current scenario
-     * @param versionModificationData data structure holding information about the desired steps/versions that should be applied
-     * @param replaceEvenIfMissing current workaround for the situation when `metadataVersion` is not set in Kafka CR -> that's because previous version of operator
-     *     doesn't contain this kind of field, so even if we set this field in the Kafka CR, it is removed by the operator
-     *     this is needed for correct functionality of the `testUpgradeAcrossVersionsWithUnsupportedKafkaVersion` test
-     * @throws IOException exception during application of YAML files
+     * Sets the Kafka `version` and `metadataVersion` fields in the Kafka CR to the values the scenario upgrades to.
+     * The Kafka version is applied first and the method waits for the brokers and controllers to finish rolling,
+     * because the metadata version can be raised only once all the nodes run the new Kafka version.
+     *
+     * @param componentsNamespaceName   Namespace where the Kafka cluster is deployed
+     * @param versionModificationData   data structure holding information about the desired steps/versions that should be applied
      */
-    @SuppressWarnings("CyclomaticComplexity")
-    protected void changeKafkaVersion(final String componentsNamespaceName, CommonVersionModificationData versionModificationData, boolean replaceEvenIfMissing) throws IOException {
-        // Get Kafka version
-        String kafkaVersionFromCR = CrdClients.kafkaClient().inNamespace(componentsNamespaceName).withName(CLUSTER_NAME).get().getSpec().getKafka().getVersion();
-        // Get Kafka metadata version
-        String currentMetadataVersion = CrdClients.kafkaClient().inNamespace(componentsNamespaceName).withName(CLUSTER_NAME).get().getSpec().getKafka().getMetadataVersion();
+    protected void changeKafkaVersion(final String componentsNamespaceName, CommonVersionModificationData versionModificationData) {
+        final UpgradeKafkaVersion procedures = versionModificationData.getProcedures();
 
-        String kafkaVersionFromProcedure = versionModificationData.getProcedures().getVersion();
+        final String version = procedures.getVersion();
+        if (version != null && !version.isEmpty()) {
+            LOGGER.info("Set Kafka version to {}", version);
+            KafkaUtils.replace(componentsNamespaceName, CLUSTER_NAME, kafka -> kafka.getSpec().getKafka().setVersion(version));
 
-        // #######################################################################
-        // #################    Update CRs to latest version   ###################
-        // #######################################################################
-        String examplesPath = downloadExamplesAndGetPath(versionModificationData);
-        String kafkaFilePath = examplesPath + versionModificationData.getToKafkaFilePath();
+            waitForKafkaControllersAndBrokersFinishRollingUpdate(componentsNamespaceName);
+        }
 
-        applyCustomResourcesFromPath(componentsNamespaceName, examplesPath, kafkaFilePath, kafkaVersionFromCR, currentMetadataVersion);
-
-        // #######################################################################
-
-        if (versionModificationData.getProcedures() != null && (currentMetadataVersion != null || replaceEvenIfMissing)) {
-
-            if (kafkaVersionFromProcedure != null && !kafkaVersionFromProcedure.isEmpty() && !kafkaVersionFromCR.contains(kafkaVersionFromProcedure)) {
-                LOGGER.info("Set Kafka version to {}", kafkaVersionFromProcedure);
-                KafkaUtils.replace(componentsNamespaceName, CLUSTER_NAME, kafka -> kafka.getSpec().getKafka().setVersion(kafkaVersionFromProcedure));
-
-                waitForKafkaControllersAndBrokersFinishRollingUpdate(componentsNamespaceName);
-            }
-
-            String metadataVersion = versionModificationData.getProcedures().getMetadataVersion();
-
-            if (metadataVersion != null && !metadataVersion.isEmpty()) {
-                LOGGER.info("Set metadata version to {} (current version is {})", metadataVersion, currentMetadataVersion);
-                KafkaUtils.replace(componentsNamespaceName, CLUSTER_NAME, kafka -> kafka.getSpec().getKafka().setMetadataVersion(metadataVersion));
-
-                makeComponentsSnapshots(componentsNamespaceName);
-            }
+        final String metadataVersion = procedures.getMetadataVersion();
+        if (metadataVersion != null && !metadataVersion.isEmpty()) {
+            LOGGER.info("Set metadata version to {}", metadataVersion);
+            KafkaUtils.replace(componentsNamespaceName, CLUSTER_NAME, kafka -> kafka.getSpec().getKafka().setMetadataVersion(metadataVersion));
         }
     }
 
-    protected void checkAllComponentsImages(String componentsNamespaceName, BundleVersionModificationData versionModificationData) {
+    /**
+     * Checks that all the components run the images expected after the operator upgrade/downgrade.
+     *
+     * @param componentsNamespaceName   Namespace where the Kafka cluster is deployed
+     * @param versionModificationData   data structure holding information about the desired steps/versions that should be applied
+     * @param expectedKafkaVersion      Kafka version the Kafka Pods are expected to run. Scenarios which do not touch
+     *                                  the Kafka version end up on a different version than those which upgrade it.
+     */
+    protected void checkAllComponentsImages(String componentsNamespaceName, BundleVersionModificationData versionModificationData, String expectedKafkaVersion) {
         if (versionModificationData.getImagesAfterOperations().isEmpty()) {
             fail("There are no expected images");
         }
 
-        checkContainerImages(componentsNamespaceName, controllerSelector, versionModificationData.getKafkaImage());
-        checkContainerImages(componentsNamespaceName, brokerSelector, versionModificationData.getKafkaImage());
+        final String kafkaImage = versionModificationData.getKafkaImageForVersion(expectedKafkaVersion);
+
+        checkContainerImages(componentsNamespaceName, controllerSelector, kafkaImage);
+        checkContainerImages(componentsNamespaceName, brokerSelector, kafkaImage);
         checkContainerImages(componentsNamespaceName, eoSelector, versionModificationData.getTopicOperatorImage());
         checkContainerImages(componentsNamespaceName, eoSelector, 1, versionModificationData.getUserOperatorImage());
     }
@@ -711,36 +693,36 @@ public class AbstractKRaftUpgradeST extends AbstractST {
         brokerPods = RollingUpdateUtils.waitTillComponentHasRolled(componentsNamespaceName, brokerSelector, 3, brokerPods);
     }
 
-    protected void applyKafkaCustomResourceFromPath(String namespaceName, String kafkaFilePath, String kafkaVersionFromCR, String kafkaMetadataVersion) {
-        // Change kafka version of it's empty (null is for remove the version)
-        String metadataVersion = kafkaVersionFromCR == null ? null : kafkaMetadataVersion;
-
-        kafkaYaml = new File(kafkaFilePath);
-        LOGGER.info("Deploying Kafka from: {}", kafkaYaml.getPath());
-        KubeResourceManager.get().kubeCmdClient().inNamespace(namespaceName).applyContent(KafkaUtils.changeOrRemoveKafkaConfigurationInKRaft(kafkaYaml, kafkaVersionFromCR, metadataVersion));
-    }
-
-    protected void applyCustomResourcesFromPath(String namespaceName, String examplesPath, String kafkaFilePath, String kafkaVersionFromCR, String kafkaMetadataVersion) {
-        applyKafkaCustomResourceFromPath(namespaceName, kafkaFilePath, kafkaVersionFromCR, kafkaMetadataVersion);
-
-        kafkaUserYaml = new File(examplesPath + "/examples/user/kafka-user.yaml");
-        LOGGER.info("Deploying KafkaUser from: {}, in Namespace: {}", kafkaUserYaml.getPath(), namespaceName);
-        KubeResourceManager.get().kubeCmdClient().inNamespace(namespaceName).applyContent(KafkaUserUtils.removeKafkaUserPart(kafkaUserYaml, "authorization"));
-
-        kafkaTopicYaml = new File(examplesPath + "/examples/topic/kafka-topic.yaml");
-        LOGGER.info("Deploying KafkaTopic from: {}, in Namespace {}", kafkaTopicYaml.getPath(), namespaceName);
-        KubeResourceManager.get().kubeCmdClient().inNamespace(namespaceName).applyContent(ReadWriteUtils.readFile(kafkaTopicYaml));
-        KubeResourceManager.get().pushToStack(new ResourceItem<>(() -> CrdClients.kafkaTopicClient().inNamespace(namespaceName).withName("my-topic").delete()));
-    }
-
     private String getKafkaYamlWithName(String name) {
         String initialName = "name: my-topic";
         String newName =  "name: %s".formatted(name);
 
         return ReadWriteUtils.readFile(kafkaTopicYaml).replace(initialName, newName);
     }
-    
+
+    /**
+     * Returns the value of the internal cluster security annotation that should be set on the Kafka custom resources
+     * deployed from the release examples. Same as with the KafkaTemplates, the annotation is set only when a non-default
+     * internal cluster security is configured for the test run.
+     *
+     * @return  The value of the internal cluster security annotation or null if the annotation should not be set
+     */
+    protected String clusterSecurityAnnotationIfNeeded() {
+        return Environment.isDefaultClusterSecurity() ? null : ClusterSecuritySTUtils.clusterSecurityAnnotation();
+    }
+
+    /**
+     * Checks that the Kafka cluster uses the internal cluster security configured for the test run.
+     *
+     * @param componentsNamespaceName   Namespace of the Kafka cluster
+     */
+    protected void verifyClusterSecurityStatus(String componentsNamespaceName) {
+        LOGGER.info("Verifying internal cluster security status of Kafka: {}/{} ({}/{})", componentsNamespaceName, CLUSTER_NAME, Environment.CLUSTER_SECURITY_ENCRYPTION, Environment.CLUSTER_SECURITY_AUTHENTICATION);
+        ClusterSecuritySTUtils.assertClusterSecurityStatus(componentsNamespaceName, CLUSTER_NAME, Environment.CLUSTER_SECURITY_ENCRYPTION, Environment.CLUSTER_SECURITY_AUTHENTICATION);
+    }
+
     protected void verifyProcedure(String componentsNamespaceNames, BundleVersionModificationData upgradeData, String producerName, String consumerName) {
+        verifyClusterSecurityStatus(componentsNamespaceNames);
 
         if (upgradeData.getAdditionalTopics() != null) {
             // Check that topics weren't deleted/duplicated during upgrade procedures
@@ -765,15 +747,6 @@ public class AbstractKRaftUpgradeST extends AbstractST {
 
     protected String getResourceApiVersion(String resourcePlural) {
         return resourcePlural + "." + Constants.V1 + "." + Constants.RESOURCE_GROUP_NAME;
-    }
-
-    protected String downloadExamplesAndGetPath(CommonVersionModificationData versionModificationData) throws IOException {
-        if (versionModificationData.getToUrl().equals("HEAD")) {
-            return PATH_TO_PACKAGING;
-        } else {
-            File dir = FileUtils.downloadAndUnzip(versionModificationData.getToUrl());
-            return dir.getAbsolutePath() + "/" + versionModificationData.getToExamples();
-        }
     }
 
     /**

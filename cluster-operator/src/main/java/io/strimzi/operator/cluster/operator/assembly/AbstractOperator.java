@@ -32,12 +32,10 @@ import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.shareddata.Lock;
 
+import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
@@ -77,8 +75,6 @@ public abstract class AbstractOperator<
     private final LabelSelector selector;
 
     protected final OperatorMetricsHolder metrics;
-
-    private final Map<String, AtomicInteger> resourcesStateCounter = new ConcurrentHashMap<>(1);
 
     /**
      * Constructs the AbstractOperator. This constructor is used to construct the AbstractOperator using the
@@ -333,8 +329,8 @@ public abstract class AbstractOperator<
                             return Future.succeededFuture();
                         }
                     } else {
-                        LOGGER.errorCr(reconciliation, "Current {} resource not found", reconciliation.kind());
-                        return Future.failedFuture("Current " + reconciliation.kind() + " resource with name " + name + " not found");
+                        LOGGER.warnCr(reconciliation, "Current {} resource not found, skipping status update", reconciliation.kind());
+                        return Future.succeededFuture();
                     }
                 }, error -> {
                         LOGGER.errorCr(reconciliation, "Failed to get the current {} resource and its status", reconciliation.kind(), error);
@@ -377,6 +373,7 @@ public abstract class AbstractOperator<
 
                 Lock lock = res.result();
                 long timerId = vertx.setPeriodic(PROGRESS_WARNING, timer -> LOGGER.infoCr(reconciliation, "Reconciliation is in progress"));
+                metrics().reconciliationsInProgressStartTime(namespace, name).set(Instant.now().getEpochSecond());
 
                 callSafely(reconciliation, callable)
                     .onSuccess(handleSafely(reconciliation, handler::complete))
@@ -441,6 +438,7 @@ public abstract class AbstractOperator<
 
     private Future<Void> releaseLockAndTimer(Reconciliation reconciliation, Lock lock, String lockName, long timerId) {
         vertx.cancelTimer(timerId);
+        metrics().removeReconciliationsInProgressStartTime(reconciliation.namespace(), reconciliation.name());
         lock.release();
         LOGGER.debugCr(reconciliation, "Lock {} released", lockName);
         return Future.succeededFuture();

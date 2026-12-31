@@ -342,8 +342,8 @@ Metadata:
 Status:
   Conditions:
     Last Transition Time:  2022-04-05T14:36:11.900Z
-    Status:                ProposalReady
-    Type:                  State
+    Status:                True
+    Type:                  ProposalReady
   Observed Generation:     1
   Optimization Result:
     Data To Move MB:  0

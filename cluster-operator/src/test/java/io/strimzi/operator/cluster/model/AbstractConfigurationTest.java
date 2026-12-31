@@ -10,9 +10,12 @@ import io.strimzi.operator.common.model.OrderedProperties;
 import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import static io.strimzi.test.TestUtils.LINE_SEPARATOR;
 import static java.util.Arrays.asList;
@@ -198,6 +201,27 @@ public class AbstractConfigurationTest {
 
         AbstractConfiguration config = new TestConfiguration(configuration);
         assertThat(config.asOrderedProperties(), is(expectedConfiguration));
+    }
+
+    @Test
+    public void testJsonWithLineBreaks() throws IOException {
+        JsonObject configuration = new JsonObject().put("var1", "aaa")
+                .put("var2\rforbidden.option", "bbb")
+                .put("var3\nforbidden.prefix.first", "ccc")
+                .put("var4\r\nforbidden.option", "ddd")
+                .put("var5", "eee\nforbidden.option=fff")
+                .put("var6", "ggg\rforbidden.prefix.second=hhh");
+
+        AbstractConfiguration config = new TestConfiguration(configuration);
+
+        // The keys and values with line breaks are escaped and do not inject any additional options
+        Properties parsed = new Properties();
+        parsed.load(new StringReader(config.getConfiguration()));
+        assertThat(parsed, is(config.asOrderedProperties().asMap()));
+        assertThat(parsed.size(), is(7));
+        assertThat(parsed.getProperty("forbidden.option"), is(nullValue()));
+        assertThat(parsed.getProperty("forbidden.prefix.first"), is(nullValue()));
+        assertThat(parsed.getProperty("forbidden.prefix.second"), is(nullValue()));
     }
 
     @Test

@@ -54,7 +54,6 @@ import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1399,6 +1398,80 @@ class CoreFeaturesIT implements TestSeparator {
         }
     }
 
+    @Test
+    public void shouldNotDeleteTopicWhenUnselectedTopicDeletedAndFinalizersDisabled() throws ExecutionException, InterruptedException, TimeoutException {
+        startKafkaCluster(1, 1, Map.of("auto.create.topics.enable", "false"));
+        maybeStartOperator(topicOperatorConfig(NAMESPACE, kafkaCluster, false));
+
+        // given a topic in Kafka and a KafkaTopic for it which is not selected by this operator
+        var topicName = "unselected-delete";
+        kafkaAdminClient.createTopics(Set.of(new NewTopic(topicName, 1, (short) 1))).all().get();
+        var topicId = awaitTopicDescription(topicName).topicId();
+        var kt = kafkaTopic(NAMESPACE, topicName, Map.of("foo", "FOO"), null, true, topicName, 1, 1, null);
+        assertFalse(BatchingTopicController.matchesSelector(SELECTOR, kt.getMetadata().getLabels()));
+        try (var ignored = LogCaptor.logMessageMatches(BatchingTopicController.LOGGER,
+                Level.DEBUG,
+                "Ignoring KafkaTopic .*? not selected by selector",
+                5L,
+                TimeUnit.SECONDS)) {
+            Crds.topicOperation(kubernetesClient).resource(kt).create();
+        }
+
+        // when
+        try (var ignored = LogCaptor.logMessageMatches(BatchingTopicController.LOGGER,
+                Level.DEBUG,
+                "Ignoring deletion of KafkaTopic .*? not selected by selector",
+                5L,
+                TimeUnit.SECONDS)) {
+            Crds.topicOperation(kubernetesClient).resource(kt).delete();
+            TestUtil.waitUntilCondition(Crds.topicOperation(kubernetesClient).resource(kt), Objects::isNull);
+        }
+
+        // then
+        assertEquals(topicId, awaitTopicDescription(topicName).topicId());
+    }
+
+    @Test
+    public void shouldNotDeleteTopicWhenKafkaTopicBecomesUnselectedThenDeletedAndFinalizersDisabled() throws ExecutionException, InterruptedException, TimeoutException {
+        startKafkaCluster(1, 1, Map.of("auto.create.topics.enable", "false"));
+        maybeStartOperator(topicOperatorConfig(NAMESPACE, kafkaCluster, false));
+
+        // given a selected KafkaTopic whose topic was created by this operator
+        var topicName = "relabel-then-delete";
+        var kt = kafkaTopic(NAMESPACE, topicName, true, topicName, 1, 1);
+        var created = Crds.topicOperation(kubernetesClient).resource(kt).create();
+        waitUntil(created, readyIsTrue());
+        var topicId = awaitTopicDescription(topicName).topicId();
+
+        // and the KafkaTopic is relabelled so this operator no longer selects it
+        Map<String, String> unmatchedLabels = Map.of("foo", "FOO");
+        assertFalse(BatchingTopicController.matchesSelector(SELECTOR, unmatchedLabels));
+        KafkaTopic unselected;
+        try (var ignored = LogCaptor.logMessageMatches(BatchingTopicController.LOGGER,
+                Level.DEBUG,
+                "Ignoring KafkaTopic .*? not selected by selector",
+                5L,
+                TimeUnit.SECONDS)) {
+            unselected = TestUtil.changeTopic(kubernetesClient, created, theKt -> {
+                theKt.getMetadata().setLabels(unmatchedLabels);
+                return theKt;
+            });
+        }
+
+        // when
+        try (var ignored = LogCaptor.logMessageMatches(BatchingTopicController.LOGGER,
+                Level.DEBUG,
+                "Ignoring deletion of KafkaTopic .*? not selected by selector",
+                5L,
+                TimeUnit.SECONDS)) {
+            Crds.topicOperation(kubernetesClient).resource(unselected).delete();
+            TestUtil.waitUntilCondition(Crds.topicOperation(kubernetesClient).resource(unselected), Objects::isNull);
+        }
+
+        // then
+        assertEquals(topicId, awaitTopicDescription(topicName).topicId());
+    }
+
     static List<List<KafkaTopic>> collidingManagedTopics_sameNamespace() {
         return List.of(
                 // both use spec.topicName
@@ -1439,6 +1512,59 @@ class CoreFeaturesIT implements TestSeparator {
         assertEquals(TopicOperatorException.Reason.RESOURCE_CONFLICT.value, st2.getConditions().get(0).getReason());
         assertEquals(String.format("Managed by Ref{namespace='%s', name='%s'}", NAMESPACE, "kt1"),
             st2.getConditions().get(0).getMessage());
+    }
+
+    @Test
+    public void shouldNotDeleteTopicInKafkaWhenConflictingResourceIsDeleted()
+            throws ExecutionException, InterruptedException, TimeoutException {
+        startKafkaCluster(1, 1, Map.of("auto.create.topics.enable", "false"));
+
+        // Deleting a KafkaTopic that is in conflict with another KafkaTopic must not delete the Kafka topic, which
+        // the other KafkaTopic still manages. Normally a conflicting KafkaTopic never gets the finalizer, because
+        // conflicts are detected before the finalizer is added. To get a conflicting KafkaTopic that has the
+        // finalizer, the older KafkaTopic is made unmanaged and managed again after the newer one was reconciled.
+        var topicName = "collide";
+
+        // given an older KafkaTopic for the topic, which is temporarily unmanaged
+        var kt1 = kafkaTopic(NAMESPACE, "kt1", true, topicName, 1, 1);
+        createTopicAndAssertSuccess(kafkaCluster, kt1);
+        var topicId = awaitTopicDescription(topicName).topicId();
+        modifyTopicAndAwait(kt1, theKt -> new KafkaTopicBuilder(theKt)
+                .editMetadata().addToAnnotations(TopicOperatorUtil.MANAGED, "false").endMetadata()
+                .build(),
+            unmanagedIsTrue());
+
+        // and the operator is restarted. A running operator keeps tracking kt1 as the resource managing the
+        // topic even after it becomes unmanaged, so without the restart kt2 would go straight into conflict.
+        operator.stop();
+        operator = null;
+        kafkaAdminClientOp.close();
+        kafkaAdminClientOp = null;
+        maybeStartOperator(topicOperatorConfig(NAMESPACE, kafkaCluster));
+
+        // and a newer KafkaTopic for the same topic, which is reconciled and gets the finalizer.
+        // The oldest resource wins a conflict, and creationTimestamp only has a resolution of one second,
+        // so wait to make sure kt2 is strictly newer than kt1.
+        Thread.sleep(1_000L);
+        var kt2 = createTopic(kafkaCluster, kafkaTopic(NAMESPACE, "kt2", true, topicName, 1, 1), readyIsTrue());
+        assertTrue(kt2.getMetadata().getFinalizers().contains(KubernetesHandler.FINALIZER_STRIMZI_IO_TO));
+
+        // when kt1 is managed again, kt2 goes into conflict but keeps its finalizer
+        modifyTopicAndAwait(kt1, theKt -> new KafkaTopicBuilder(theKt)
+                .editMetadata().addToAnnotations(TopicOperatorUtil.MANAGED, "true").endMetadata()
+                .build(),
+            readyIsTrue());
+        var conflicting = waitUntil(kt2, readyIsFalseAndReasonIs(TopicOperatorException.Reason.RESOURCE_CONFLICT.value,
+            String.format("Managed by Ref{namespace='%s', name='%s'}", NAMESPACE, "kt1")));
+        assertTrue(conflicting.getMetadata().getFinalizers().contains(KubernetesHandler.FINALIZER_STRIMZI_IO_TO));
+
+        // and the conflicting KafkaTopic is deleted
+        Crds.topicOperation(kubernetesClient).resource(kt2).delete();
+        TestUtil.waitUntilCondition(Crds.topicOperation(kubernetesClient).resource(kt2), Objects::isNull);
+
+        // then the topic in Kafka is still the one managed by kt1
+        assertEquals(topicId, awaitTopicDescription(topicName).topicId());
+        waitUntil(kt1, readyIsTrue());
     }
 
     @Test
@@ -1621,7 +1747,6 @@ class CoreFeaturesIT implements TestSeparator {
     }
 
     @Test
-    @Disabled("Seems to fail with Strimzi test container for unknown reason -> possibly the same as the next test already disabled?")
     public void shouldAccountForReassigningPartitionsIncreasingRf() throws ExecutionException, InterruptedException, TimeoutException {
         startKafkaCluster(3, 1, Map.of("auto.create.topics.enable", "false"));
 
@@ -1643,38 +1768,70 @@ class CoreFeaturesIT implements TestSeparator {
     }
 
     @Test
-    @Disabled("Throttles don't provide a way to ensure that reconciliation happens when the UTO will observe a non-empty removing set")
-    public void shouldAccountForReassigningPartitionsDecreasingRf() throws ExecutionException, InterruptedException, TimeoutException {
+    public void shouldAccountForCompletedReassigningPartitionsDecreasingRf() throws ExecutionException, InterruptedException, TimeoutException {
         startKafkaCluster(3, 1, Map.of("auto.create.topics.enable", "false"));
 
-        try (Producer<String, String> producer = new KafkaProducer<>(Map.of(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaCluster.getBootstrapServers(), 
-                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, "org.apache.kafka.common.serialization.StringSerializer", 
-                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, "org.apache.kafka.common.serialization.StringSerializer"))) {
-            var topicName = "my-topic";
-            var kt = kafkaTopic(NAMESPACE, topicName, true, topicName, 1, 2);
-            accountForReassigningPartitions(kafkaCluster, producer, kt,
-                    initialReplicas -> {
-                        assertEquals(2, initialReplicas.size());
-                        return List.of(initialReplicas.get(0));
-                    },
-                    readyIsFalseAndReasonIs("NotSupported", "Replication factor change not supported, but required for partitions [0]"),
-                    readyIsFalseAndReasonIs("NotSupported", "Replication factor change not supported, but required for partitions [0]"));
+        var topicName = "my-topic";
+        var kt = kafkaTopic(NAMESPACE, topicName, true, topicName, 1, 2);
+        createTopicAndAssertSuccess(kafkaCluster, kt);
+        var tp = new TopicPartition(topicName, 0);
+
+        // The topic initially has two replicas
+        var initialReplicas = awaitTopicDescription(topicName).partitions().get(0).replicas()
+                .stream()
+                .map(Node::id)
+                .toList();
+        assertEquals(2, initialReplicas.size());
+
+        // Decrease the replication factor from two to one
+        var newReplicas = List.of(initialReplicas.get(0));
+        kafkaAdminClient.alterPartitionReassignments(
+                Map.of(tp, Optional.of(new NewPartitionReassignment(newReplicas)))
+        ).all().get();
+
+        // Wait for both the reassignment to finish and the new assignment
+        // to become visible in topic metadata
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (true) {
+            var reassignments = kafkaAdminClient.listPartitionReassignments(Set.of(tp)).reassignments().get();
+            var actualRf = awaitTopicDescription(topicName).partitions().get(0).replicas().size();
+            if (reassignments.isEmpty() && actualRf == 1) {
+                break;
+            }
+            if (System.nanoTime() >= deadline) {
+                throw new TimeoutException("Expected reassignment to complete with replication factor 1");
+            }
+            TimeUnit.MILLISECONDS.sleep(250);
         }
+
+        // The externally changed RF is unsupported by the Topic Operator
+        var current = Crds.topicOperation(kubernetesClient)
+                .inNamespace(NAMESPACE)
+                .withName(topicName)
+                .get();
+
+        modifyTopicAndAwait(
+                current,
+                CoreFeaturesIT::setSnappyCompression,
+                readyIsFalseAndReasonIs("NotSupported",
+                        "Replication factor change not supported, but required for partitions [0]"
+                )
+        );
     }
 
     private void accountForReassigningPartitions(
         StrimziKafkaCluster kafkaCluster,
         Producer<String, String> producer,
-        KafkaTopic kt,
+        KafkaTopic kafkaTopic,
         Function<List<Integer>, List<Integer>> newReplicasFn,
         Predicate<KafkaTopic> duringReassignmentPredicate,
         Predicate<KafkaTopic> postReassignmentPredicate)
         throws ExecutionException, InterruptedException, TimeoutException {
         // given
-        assertEquals(1, kt.getSpec().getPartitions());
-        var topicName = TopicOperatorUtil.topicName(kt);
+        assertEquals(1, kafkaTopic.getSpec().getPartitions());
+        var topicName = TopicOperatorUtil.topicName(kafkaTopic);
         var tp = new TopicPartition(topicName, 0);
-        var created = createTopicAndAssertSuccess(kafkaCluster, kt);
+        var created = createTopicAndAssertSuccess(kafkaCluster, kafkaTopic);
 
         List<Future<RecordMetadata>> futs = new ArrayList<>(1000);
         for (int i = 0; i < 1000; i++) {
@@ -1693,9 +1850,30 @@ class CoreFeaturesIT implements TestSeparator {
         var removingReplicas = new HashSet<>(initialReplicas);
         newReplicas.forEach(removingReplicas::remove);
 
+        // Keep the topic-level throttle configuration in the desired state.
+        // This prevents the Topic Operator from reverting it during reconciliation.
+        created = modifyTopicAndAwait(
+                created,
+                kt -> setThrottleReplicasConfig(kt, tp, initialLeader, addedReplicas),
+                readyIsTrue()
+        );
+
         var throttledRate = "1";
-        Map<ConfigResource, Collection<AlterConfigOp>> throttles = buildThrottles(initialLeader, addedReplicas, throttledRate, tp, AlterConfigOp.OpType.SET);
-        Map<ConfigResource, Collection<AlterConfigOp>> removeThrottles = buildThrottles(initialLeader, addedReplicas, throttledRate, tp, AlterConfigOp.OpType.DELETE);
+        Map<ConfigResource, Collection<AlterConfigOp>> throttles =
+                buildBrokerThrottles(
+                        initialLeader,
+                        addedReplicas,
+                        throttledRate,
+                        AlterConfigOp.OpType.SET
+                );
+        Map<ConfigResource, Collection<AlterConfigOp>> removeThrottles =
+                buildBrokerThrottles(
+                        initialLeader,
+                        addedReplicas,
+                        throttledRate,
+                        AlterConfigOp.OpType.DELETE
+                );
+
         LOGGER.debug("Initial leader {}", initialLeader);
         LOGGER.debug("Initial replicas {}", initialReplicas);
         LOGGER.debug("New replicas {}", newReplicas);
@@ -1704,12 +1882,10 @@ class CoreFeaturesIT implements TestSeparator {
         LOGGER.debug("Throttles {}", throttles);
         LOGGER.debug("Remove throttles {}", removeThrottles);
 
-        // throttle replication to zero. This is to ensure the operator will actually observe the topic state
-        // during reassignment
+        // Apply broker-level rates before starting the reassignment
         kafkaAdminClient.incrementalAlterConfigs(throttles).all().get();
 
-        // when: reassignment is on-going
-
+        // Start the reassignment
         var reassignStartResult = kafkaAdminClient.alterPartitionReassignments(
             Map.of(
                 tp, Optional.of(new NewPartitionReassignment(newReplicas))
@@ -1720,8 +1896,7 @@ class CoreFeaturesIT implements TestSeparator {
         assertFalse(kafkaAdminClient.listPartitionReassignments(Set.of(tp)).reassignments().get().isEmpty(),
             "Expect on-going reassignment prior to reconcile");
 
-        // then
-        // trigger reconciliation by change a config
+        // Trigger reconciliation while the reassignment is in progress
         var modified = modifyTopicAndAwait(created,
             CoreFeaturesIT::setSnappyCompression,
             duringReassignmentPredicate);
@@ -1729,7 +1904,7 @@ class CoreFeaturesIT implements TestSeparator {
         assertFalse(kafkaAdminClient.listPartitionReassignments(Set.of(tp)).reassignments().get().isEmpty(),
             "Expect on-going reassignment after reconcile");
 
-        // let reassignment complete normally by removing the throttles
+        // Remove broker-level rates to let the reassignment complete
         kafkaAdminClient.incrementalAlterConfigs(removeThrottles).all().get();
 
         long deadline = System.currentTimeMillis() + 30_000;
@@ -1740,28 +1915,106 @@ class CoreFeaturesIT implements TestSeparator {
             TimeUnit.MILLISECONDS.sleep(1_000);
         }
 
-        // trigger reconciliation by changing a config again
-        modifyTopicAndAwait(modified,
+        // Trigger reconciliation after the reassignment completes
+        var completed = modifyTopicAndAwait(modified,
             CoreFeaturesIT::setGzipCompression,
             postReassignmentPredicate);
+
+        // Remove the temporary topic-level throttle settings from the desired state
+        modifyTopicAndAwait(
+                completed,
+                CoreFeaturesIT::removeThrottleReplicasConfig,
+                postReassignmentPredicate
+        );
     }
 
-    private static HashMap<ConfigResource, Collection<AlterConfigOp>> buildThrottles(
-        int initialLeader,
-        HashSet<Integer> addedReplicas,
-        String throttledRate,
-        TopicPartition tp,
-        AlterConfigOp.OpType set) {
+    private static KafkaTopic setThrottleReplicasConfig(
+            KafkaTopic kt,
+            TopicPartition tp,
+            int initialLeader,
+            Set<Integer> addedReplicas
+    ) {
+        Map<String, Object> topicConfig = new LinkedHashMap<>();
+
+        if (kt.getSpec().getConfig() != null) {
+            topicConfig.putAll(kt.getSpec().getConfig());
+        }
+
+        topicConfig.put(
+                "leader.replication.throttled.replicas",
+                "%d:%d".formatted(tp.partition(), initialLeader)
+        );
+
+        if (!addedReplicas.isEmpty()) {
+            String followerThrottledReplicas = addedReplicas.stream()
+                    .sorted()
+                    .map(replica -> "%d:%d".formatted(tp.partition(), replica))
+                    .collect(Collectors.joining(","));
+
+            topicConfig.put(
+                    "follower.replication.throttled.replicas",
+                    followerThrottledReplicas
+            );
+        } else {
+            topicConfig.remove("follower.replication.throttled.replicas");
+        }
+
+        return new KafkaTopicBuilder(kt)
+                .editOrNewSpec()
+                .withConfig(topicConfig)
+                .endSpec()
+                .build();
+    }
+
+    private static KafkaTopic removeThrottleReplicasConfig(KafkaTopic kt) {
+        Map<String, Object> topicConfig = new LinkedHashMap<>();
+
+        if (kt.getSpec().getConfig() != null) {
+            topicConfig.putAll(kt.getSpec().getConfig());
+        }
+
+        topicConfig.remove("leader.replication.throttled.replicas");
+        topicConfig.remove("follower.replication.throttled.replicas");
+
+        return new KafkaTopicBuilder(kt)
+                .editOrNewSpec()
+                .withConfig(topicConfig)
+                .endSpec()
+                .build();
+    }
+
+    private static Map<ConfigResource, Collection<AlterConfigOp>> buildBrokerThrottles(
+            int initialLeader,
+            Set<Integer> addedReplicas,
+            String throttledRate,
+            AlterConfigOp.OpType operation
+    ) {
         var throttles = new LinkedHashMap<ConfigResource, Collection<AlterConfigOp>>();
-        throttles.put(new ConfigResource(ConfigResource.Type.BROKER, Integer.toString(initialLeader)),
-            List.of(new AlterConfigOp(new ConfigEntry("leader.replication.throttled.rate", throttledRate), set)));
+
+        throttles.put(
+                new ConfigResource(
+                        ConfigResource.Type.BROKER,
+                        Integer.toString(initialLeader)
+                ),
+                List.of(new AlterConfigOp(
+                        new ConfigEntry("leader.replication.throttled.rate", throttledRate),
+                        operation
+                ))
+        );
+
         addedReplicas.forEach(addedReplica ->
-            throttles.put(new ConfigResource(ConfigResource.Type.BROKER, Integer.toString(addedReplica)),
-                List.of(new AlterConfigOp(new ConfigEntry("follower.replication.throttled.rate", throttledRate), set))));
-        throttles.put(new ConfigResource(ConfigResource.Type.TOPIC, tp.topic()),
-            List.of(new AlterConfigOp(new ConfigEntry("leader.replication.throttled.replicas", "%d:%d".formatted(tp.partition(), initialLeader)), set)));
-        addedReplicas.forEach(addedReplica -> throttles.put(new ConfigResource(ConfigResource.Type.TOPIC, tp.topic()),
-            List.of(new AlterConfigOp(new ConfigEntry("follower.replication.throttled.replicas", "%d:%d".formatted(tp.partition(), addedReplica)), set))));
+                throttles.put(
+                        new ConfigResource(
+                                ConfigResource.Type.BROKER,
+                                Integer.toString(addedReplica)
+                        ),
+                        List.of(new AlterConfigOp(
+                                new ConfigEntry("follower.replication.throttled.rate", throttledRate),
+                                operation
+                        ))
+                )
+        );
+
         return throttles;
     }
 

@@ -137,6 +137,9 @@
 |external
 |https://gateway-api.sigs.k8s.io/reference/spec/#parentreference[String]
 |
+|emptyType
+|xref:type-EmptyType-{context}[`EmptyType`]
+|Example of a property with an empty type.
 |====
 
 [id='type-ObjectProperty-{context}']
@@ -185,8 +188,31 @@ It must have the value `left` for the type `PolymorphicLeft`.
 Used in: xref:type-ExampleCrd-{context}[`ExampleCrd`]
 
 
-[cols="2,2,3a",options="header"]
-|====
-|Property |Property type |Description
-|====
+This type has no properties. Specify it as an empty object (`{}`).
+
+For example:
+
+[source,yaml]
+----
+# ...
+arrayOfBoundTypeVar: [{}]
+# ...
+----
+
+[id='type-EmptyType-{context}']
+= `EmptyType` schema reference
+
+Used in: xref:type-ExampleCrd-{context}[`ExampleCrd`]
+
+
+This type has no properties. Specify it as an empty object (`{}`).
+
+For example:
+
+[source,yaml]
+----
+# ...
+emptyType: {}
+# ...
+----
 

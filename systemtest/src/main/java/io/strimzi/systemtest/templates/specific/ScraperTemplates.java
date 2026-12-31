@@ -13,6 +13,8 @@ import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.strimzi.systemtest.Environment;
 import io.strimzi.systemtest.TestConstants;
 import io.strimzi.systemtest.enums.DeploymentTypes;
+import io.strimzi.systemtest.kafkaclients.ClientsAuthentication;
+import org.apache.kafka.common.config.provider.EnvVarConfigProvider;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -20,8 +22,30 @@ import java.util.List;
 import java.util.Map;
 
 public class ScraperTemplates {
+    public static final String TLS_CLIENT_CONFIG = "/tmp/scraper-client.properties";
 
     private ScraperTemplates() { }
+
+    public static DeploymentBuilder tlsScraperPod(String namespaceName, String podName, String clusterName, String userName) {
+        return scraperPod(namespaceName, podName)
+            .editSpec().editTemplate().editSpec().editFirstContainer()
+                .withEnv(ClientsAuthentication.configureTls(clusterName, userName).getAuthenticationEnvVars())
+                .withCommand("/bin/bash", "-ec")
+                .withArgs("""
+                    cat > %s <<'EOF'
+                    security.protocol=SSL
+                    config.providers=env
+                    config.providers.env.class=%s
+                    ssl.truststore.type=PEM
+                    ssl.truststore.certificates=${env:CA_CRT}
+                    ssl.keystore.type=PEM
+                    ssl.keystore.certificate.chain=${env:USER_CRT}
+                    ssl.keystore.key=${env:USER_KEY}
+                    EOF
+                    exec sleep infinity
+                    """.formatted(TLS_CLIENT_CONFIG, EnvVarConfigProvider.class.getName()))
+            .endContainer().endSpec().endTemplate().endSpec();
+    }
 
     public static DeploymentBuilder scraperPod(String namespaceName, String podName) {
         Map<String, String> label = new HashMap<>();

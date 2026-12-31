@@ -49,6 +49,7 @@ import io.strimzi.operator.common.auth.AuthIdentity;
 import io.strimzi.operator.common.auth.TrustSet;
 import io.strimzi.operator.common.ca.Ca;
 import io.strimzi.operator.common.model.Labels;
+import io.strimzi.operator.common.operator.resource.kubernetes.CertManagerCertificateOperator;
 import io.strimzi.operator.common.operator.resource.kubernetes.CrdOperator;
 import io.strimzi.operator.common.operator.resource.kubernetes.SecretOperator;
 import org.apache.kafka.clients.admin.Admin;
@@ -65,6 +66,7 @@ import org.apache.kafka.clients.admin.ListTopicsResult;
 import org.apache.kafka.clients.admin.QuorumInfo;
 import org.apache.kafka.clients.admin.TopicListing;
 import org.apache.kafka.clients.admin.UnregisterBrokerResult;
+import org.apache.kafka.clients.admin.UnregisterControllerResult;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.Node;
 import org.apache.kafka.common.internals.KafkaFutureImpl;
@@ -317,6 +319,10 @@ public class ResourceUtils {
         when(ubr.all()).thenReturn(KafkaFuture.completedFuture(null));
         when(mock.unregisterBroker(anyInt())).thenReturn(ubr);
 
+        UnregisterControllerResult ucr = mock(UnregisterControllerResult.class);
+        when(ucr.all()).thenReturn(KafkaFuture.completedFuture(null));
+        when(mock.unregisterController(anyInt())).thenReturn(ucr);
+
         return mock;
     }
 
@@ -403,7 +409,8 @@ public class ResourceUtils {
                 adminClientProvider(),
                 mock(KubernetesRestartEventPublisher.class),
                 new MockSharedEnvironmentProvider(),
-                mock(BrokersInUseCheck.class));
+                mock(BrokersInUseCheck.class),
+                mock(CertManagerCertificateOperator.class));
 
         when(supplier.secretOperations.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
         when(supplier.secretOperations.getAsync(any(), or(endsWith("ca-cert"), endsWith("certs")))).thenReturn(CompletableFuture.completedFuture(

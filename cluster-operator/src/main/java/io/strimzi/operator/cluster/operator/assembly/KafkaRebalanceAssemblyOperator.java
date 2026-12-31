@@ -4,12 +4,8 @@
  */
 package io.strimzi.operator.cluster.operator.assembly;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.LabelSelector;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.client.KubernetesClient;
@@ -37,24 +33,23 @@ import io.strimzi.operator.cluster.model.CruiseControl;
 import io.strimzi.operator.cluster.model.ModelUtils;
 import io.strimzi.operator.cluster.model.NoSuchResourceException;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
-import io.strimzi.operator.cluster.model.clustersecurity.kafka.TlsEncryptionConfiguration;
 import io.strimzi.operator.cluster.model.cruisecontrol.CruiseControlConfiguration;
 import io.strimzi.operator.cluster.operator.VertxUtil;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.AbstractRebalanceOptions;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.AddBrokerOptions;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlApi;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlApiImpl;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlRebalanceResponse;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlRestException;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlUserTasksResponse;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.RebalanceOptions;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.RemoveBrokerOptions;
-import io.strimzi.operator.cluster.operator.resource.cruisecontrol.RemoveDisksOptions;
 import io.strimzi.operator.cluster.operator.resource.kubernetes.ConfigMapOperator;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.ReconciliationLogger;
+import io.strimzi.operator.common.cruisecontrol.AbstractRebalanceOptions;
+import io.strimzi.operator.common.cruisecontrol.AddBrokerOptions;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlApi;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlRebalanceResponse;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlRestException;
+import io.strimzi.operator.common.cruisecontrol.CruiseControlUserTasksResponse;
+import io.strimzi.operator.common.cruisecontrol.RebalanceOptions;
+import io.strimzi.operator.common.cruisecontrol.RemoveBrokerOptions;
+import io.strimzi.operator.common.cruisecontrol.RemoveDisksOptions;
 import io.strimzi.operator.common.model.InvalidResourceException;
 import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.StatusUtils;
@@ -67,7 +62,13 @@ import io.strimzi.operator.common.operator.resource.kubernetes.SecretOperator;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -75,13 +76,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static io.strimzi.api.ResourceAnnotations.ANNO_STRIMZI_IO_REBALANCE_TEMPLATE;
-import static io.strimzi.operator.cluster.operator.resource.cruisecontrol.CruiseControlApiImpl.HTTP_DEFAULT_IDLE_TIMEOUT_SECONDS;
 import static io.strimzi.operator.common.Annotations.ANNO_STRIMZI_IO_REBALANCE;
 import static io.strimzi.operator.common.Annotations.ANNO_STRIMZI_IO_REBALANCE_AUTOAPPROVAL;
+import static io.strimzi.operator.common.cruisecontrol.CruiseControlApiImpl.HTTP_DEFAULT_IDLE_TIMEOUT_SECONDS;
 
 /**
  * <p>Assembly operator for a "KafkaRebalance" assembly, which interacts with the Cruise Control REST API</p>
@@ -155,7 +158,7 @@ public class KafkaRebalanceAssemblyOperator
        extends AbstractOperator<KafkaRebalance, KafkaRebalanceSpec, KafkaRebalanceStatus, AbstractWatchableStatusedNamespacedResourceOperator<KubernetesClient, KafkaRebalance, KafkaRebalanceList, Resource<KafkaRebalance>>> {
 
     private static final ReconciliationLogger LOGGER = ReconciliationLogger.create(KafkaRebalanceAssemblyOperator.class.getName());
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final JsonMapper JSON_MAPPER = new JsonMapper();
 
     /* test */ static final String BROKER_LOAD_KEY = "brokerLoad.json";
     private final CrdOperator<KubernetesClient, KafkaRebalance, KafkaRebalanceList> kafkaRebalanceOperator;
@@ -203,8 +206,8 @@ public class KafkaRebalanceAssemblyOperator
     /**
      * Provides an implementation of the Cruise Control API client
      *
-     * @param clusterCaCertSecret Cluster CA certificate Secret, used to trust the Cruise Control TLS server
-     * @param ccApiSecret Cruise Control API secret
+     * @param clusterCaCertSecret Cluster CA certificate Secret, used to trust the Cruise Control TLS server (null when SSL is not enabled)
+     * @param ccApiSecret Cruise Control API secret (null when API authentication is not enabled)
      * @param apiAuthEnabled if enabled, configures auth
      * @param apiSslEnabled if enabled, configures SSL
      * @return Cruise Control API client instance
@@ -425,39 +428,53 @@ public class KafkaRebalanceAssemblyOperator
                                         kafkaRebalance.getMetadata().getName(), desiredStatusAndMap.getLoadAndProgressConfigMap()))
                                 .onComplete(ignoredConfigMapResult -> {
                                     KafkaRebalanceStatus kafkaRebalanceStatus = updateStatus(kafkaRebalance, desiredStatusAndMap.getStatus(), null);
+                                    KafkaRebalanceState newRebalanceState = KafkaRebalanceUtils.rebalanceState(kafkaRebalanceStatus);
+                                    Future<Void> configMapFuture = Future.succeededFuture();
                                     if (kafkaRebalance.getStatus() != null
                                             && kafkaRebalanceStatus != null
-                                            && KafkaRebalanceUtils.rebalanceState(kafkaRebalance.getStatus()) !=  KafkaRebalanceUtils.rebalanceState(kafkaRebalanceStatus)) {
+                                            && KafkaRebalanceUtils.rebalanceState(kafkaRebalance.getStatus()) !=  newRebalanceState) {
                                         String message = "KafkaRebalance state is now updated to [{}]";
 
                                         if (rawRebalanceAnnotation(kafkaRebalance) != null) {
                                             message = message + " with annotation {}={} applied on the KafkaRebalance resource";
                                         }
-                                        LOGGER.infoCr(reconciliation, message, KafkaRebalanceUtils.rebalanceState(kafkaRebalanceStatus),
+                                        LOGGER.infoCr(reconciliation, message, newRebalanceState,
                                                 ANNO_STRIMZI_IO_REBALANCE,
                                                 rawRebalanceAnnotation(kafkaRebalance));
-                                    }
-                                    if (hasRebalanceAnnotation(kafkaRebalance)) {
-                                        if (currentState != KafkaRebalanceState.ReconciliationPaused && rebalanceAnnotation != KafkaRebalanceAnnotation.none && !currentState.isValidateAnnotation(rebalanceAnnotation)) {
-                                            reconcilePromise.complete(kafkaRebalanceStatus);
-                                        } else {
-                                            LOGGER.infoCr(reconciliation, "Removing annotation {}={}",
-                                                    ANNO_STRIMZI_IO_REBALANCE,
-                                                    rawRebalanceAnnotation(kafkaRebalance));
-                                            // Updated KafkaRebalance has rebalance annotation removed as
-                                            // action specified by user has been completed.
-                                            KafkaRebalance patchedKafkaRebalance = new KafkaRebalanceBuilder(kafkaRebalance)
-                                                    .editMetadata()
-                                                        .removeFromAnnotations(ANNO_STRIMZI_IO_REBALANCE)
-                                                    .endMetadata()
-                                                    .build();
-                                            VertxUtil.toFuture(kafkaRebalanceOperator.patchAsync(reconciliation, patchedKafkaRebalance))
-                                                    .onComplete(ignoredKafkaRebalanceResult -> reconcilePromise.complete(kafkaRebalanceStatus));
+
+                                        if (newRebalanceState == KafkaRebalanceState.Ready
+                                                || newRebalanceState == KafkaRebalanceState.NotReady
+                                                || newRebalanceState == KafkaRebalanceState.Stopped) {
+                                            String clusterName = kafkaRebalance.getMetadata().getLabels() == null ? null
+                                                    : kafkaRebalance.getMetadata().getLabels().get(Labels.STRIMZI_CLUSTER_LABEL);
+                                            if (clusterName != null) {
+                                                configMapFuture = VertxUtil.toFuture(updateImbalanceTrackerConfigMap(reconciliation, kafkaRebalance.getMetadata().getNamespace(), clusterName));
+                                            }
                                         }
-                                    } else {
-                                        LOGGER.debugCr(reconciliation, "No annotation {}", ANNO_STRIMZI_IO_REBALANCE);
-                                        reconcilePromise.complete(kafkaRebalanceStatus);
                                     }
+                                    configMapFuture.onComplete(ignored -> {
+                                        if (hasRebalanceAnnotation(kafkaRebalance)) {
+                                            if (currentState != KafkaRebalanceState.ReconciliationPaused && rebalanceAnnotation != KafkaRebalanceAnnotation.none && !currentState.isValidateAnnotation(rebalanceAnnotation)) {
+                                                reconcilePromise.complete(kafkaRebalanceStatus);
+                                            } else {
+                                                LOGGER.infoCr(reconciliation, "Removing annotation {}={}",
+                                                        ANNO_STRIMZI_IO_REBALANCE,
+                                                        rawRebalanceAnnotation(kafkaRebalance));
+                                                // Updated KafkaRebalance has rebalance annotation removed as
+                                                // action specified by user has been completed.
+                                                KafkaRebalance patchedKafkaRebalance = new KafkaRebalanceBuilder(kafkaRebalance)
+                                                        .editMetadata()
+                                                            .removeFromAnnotations(ANNO_STRIMZI_IO_REBALANCE)
+                                                        .endMetadata()
+                                                        .build();
+                                                VertxUtil.toFuture(kafkaRebalanceOperator.patchAsync(reconciliation, patchedKafkaRebalance))
+                                                        .onComplete(ignoredKafkaRebalanceResult -> reconcilePromise.complete(kafkaRebalanceStatus));
+                                            }
+                                        } else {
+                                            LOGGER.debugCr(reconciliation, "No annotation {}", ANNO_STRIMZI_IO_REBALANCE);
+                                            reconcilePromise.complete(kafkaRebalanceStatus);
+                                        }
+                                    });
                                 });
                     }).onFailure(exception -> {
                         LOGGER.errorCr(reconciliation, "Status updated to [NotReady] due to error: {}", exception.getMessage());
@@ -530,17 +547,17 @@ public class KafkaRebalanceAssemblyOperator
 
             for (CruiseControlLoadParameters intParam : CruiseControlLoadParameters.getIntegerParameters()) {
                 if (brokerLoad.has(intParam.getCruiseControlKey())) {
-                    brokerLoadMap.put(intParam.getKafkaRebalanceStatusKey(), brokerLoad.get(intParam.getCruiseControlKey()).asInt());
+                    brokerLoadMap.put(intParam.getKafkaRebalanceStatusKey(), brokerLoad.get(intParam.getCruiseControlKey()).asInt(0));
                 }
             }
 
             for (CruiseControlLoadParameters doubleParam : CruiseControlLoadParameters.getDoubleParameters()) {
                 if (brokerLoad.has(doubleParam.getCruiseControlKey())) {
-                    brokerLoadMap.put(doubleParam.getKafkaRebalanceStatusKey(), brokerLoad.get(doubleParam.getCruiseControlKey()).asDouble());
+                    brokerLoadMap.put(doubleParam.getKafkaRebalanceStatusKey(), brokerLoad.get(doubleParam.getCruiseControlKey()).asDouble(0.0));
                 }
             }
 
-            int brokerID = brokerLoad.get(CruiseControlRebalanceKeys.BROKER_ID.getKey()).asInt();
+            int brokerID = brokerLoad.get(CruiseControlRebalanceKeys.BROKER_ID.getKey()).asInt(0);
             loadMap.put(brokerID, brokerLoadMap);
 
         }
@@ -583,7 +600,7 @@ public class KafkaRebalanceAssemblyOperator
             throw new IllegalArgumentException("Broker data was missing from the load before/after information");
         }
 
-        ObjectNode brokersStats = OBJECT_MAPPER.createObjectNode();
+        ObjectNode brokersStats = JSON_MAPPER.createObjectNode();
 
         for (Map.Entry<Integer, Map<String, Object>> loadAfterEntry : loadAfterMap.entrySet()) {
 
@@ -595,7 +612,7 @@ public class KafkaRebalanceAssemblyOperator
 
             Map<String, Object> brokerAfter = loadAfterEntry.getValue();
 
-            ObjectNode brokerStats = OBJECT_MAPPER.createObjectNode();
+            ObjectNode brokerStats = JSON_MAPPER.createObjectNode();
 
             for (CruiseControlLoadParameters intLoadParameter : CruiseControlLoadParameters.getIntegerParameters()) {
 
@@ -607,7 +624,7 @@ public class KafkaRebalanceAssemblyOperator
                     int intDiff = intAfterStat - intBeforeStat;
 
 
-                    ObjectNode intStats = OBJECT_MAPPER.createObjectNode();
+                    ObjectNode intStats = JSON_MAPPER.createObjectNode();
                     intStats.put("before", intBeforeStat);
                     intStats.put("after", intAfterStat);
                     intStats.put("diff", intDiff);
@@ -616,7 +633,7 @@ public class KafkaRebalanceAssemblyOperator
                 } else if (brokerBefore.isEmpty() &&
                         brokerAfter.containsKey(intLoadParameter.getKafkaRebalanceStatusKey())) {
                     int intAfterStat = (int) brokerAfter.get(intLoadParameter.getKafkaRebalanceStatusKey());
-                    ObjectNode intStats = OBJECT_MAPPER.createObjectNode();
+                    ObjectNode intStats = JSON_MAPPER.createObjectNode();
                     intStats.put("after", intAfterStat);
 
                     brokerStats.set(intLoadParameter.getKafkaRebalanceStatusKey(), intStats);
@@ -635,7 +652,7 @@ public class KafkaRebalanceAssemblyOperator
                     double doubleAfterStat = (double) brokerAfter.get(doubleLoadParameter.getKafkaRebalanceStatusKey());
                     double doubleDiff = doubleAfterStat - doubleBeforeStat;
 
-                    ObjectNode doubleStats = OBJECT_MAPPER.createObjectNode();
+                    ObjectNode doubleStats = JSON_MAPPER.createObjectNode();
                     doubleStats.put("before", doubleBeforeStat);
                     doubleStats.put("after", doubleAfterStat);
                     doubleStats.put("diff", doubleDiff);
@@ -644,7 +661,7 @@ public class KafkaRebalanceAssemblyOperator
                 } else if (brokerBefore.isEmpty() &&
                         brokerAfter.containsKey(doubleLoadParameter.getKafkaRebalanceStatusKey())) {
                     double doubleAfterStat = (double) brokerAfter.get(doubleLoadParameter.getKafkaRebalanceStatusKey());
-                    ObjectNode doubleStats = OBJECT_MAPPER.createObjectNode();
+                    ObjectNode doubleStats = JSON_MAPPER.createObjectNode();
                     doubleStats.put("after", doubleAfterStat);
 
                     brokerStats.set(doubleLoadParameter.getKafkaRebalanceStatusKey(), doubleStats);
@@ -719,7 +736,7 @@ public class KafkaRebalanceAssemblyOperator
 
         ConfigMap rebalanceMap = createConfigMapForRebalance(kafkaRebalance, Map.of(BROKER_LOAD_KEY, beforeAndAfterBrokerLoad.toPrettyString()));
 
-        Map<String, Object> summaryMap = OBJECT_MAPPER.convertValue(proposalJson.get(CruiseControlRebalanceKeys.SUMMARY.getKey()), new TypeReference<Map<String, Object>>() { });
+        Map<String, Object> summaryMap = JSON_MAPPER.convertValue(proposalJson.get(CruiseControlRebalanceKeys.SUMMARY.getKey()), new TypeReference<Map<String, Object>>() { });
         summaryMap.put("afterBeforeLoadConfigMap", rebalanceMap.getMetadata().getName());
         return new MapAndStatus<>(rebalanceMap, summaryMap);
     }
@@ -896,7 +913,7 @@ public class KafkaRebalanceAssemblyOperator
         }
 
         JsonNode taskStatusJson = cruiseControlResponse.getJson();
-        CruiseControlUserTaskStatus taskStatus = CruiseControlUserTaskStatus.lookup(taskStatusJson.get("Status").asText());
+        CruiseControlUserTaskStatus taskStatus = CruiseControlUserTaskStatus.lookup(taskStatusJson.get("Status").asString());
         switch (taskStatus) {
             case COMPLETED_WITH_ERROR:
                 // TODO: There doesn't seem to be a way to retrieve the actual error message from the user tasks endpoint?
@@ -1198,27 +1215,36 @@ public class KafkaRebalanceAssemblyOperator
                         resourcePatchFuture = Future.succeededFuture();
                     }
 
+                    // Only the encryption configuration is used here, so we do not need the OIDC discovery information (used only for the service-account authentication configuration)
+                    boolean usesTlsEncryption = KafkaClusterSecurityContext.fromCrd(kafka, null).usesTlsEncryption();
+                    boolean apiAuthEnabled = new CruiseControlConfiguration(reconciliation, kafka.getSpec().getCruiseControl().getConfig().entrySet(), Map.of()).isApiAuthEnabled();
+
                     String clusterCaCertSecretName = KafkaResources.clusterCaCertificateSecretName(clusterName);
                     String ccApiSecretName =  CruiseControlResources.apiSecretName(clusterName);
 
-                    Future<Secret> clusterCaCertSecretFuture = VertxUtil.toFuture(secretOperations.getAsync(clusterNamespace, clusterCaCertSecretName));
-                    Future<Secret> ccApiSecretFuture = VertxUtil.toFuture(secretOperations.getAsync(clusterNamespace, ccApiSecretName));
+                    // The Cluster CA certificate is needed only to trust the Cruise Control API when TLS encryption is used
+                    Future<Secret> clusterCaCertSecretFuture = usesTlsEncryption
+                            ? VertxUtil.toFuture(secretOperations.getAsync(clusterNamespace, clusterCaCertSecretName))
+                            : Future.succeededFuture();
+                    // The Cruise Control API Secret is needed only to authenticate against the Cruise Control API when API authentication is enabled
+                    Future<Secret> ccApiSecretFuture = apiAuthEnabled
+                            ? VertxUtil.toFuture(secretOperations.getAsync(clusterNamespace, ccApiSecretName))
+                            : Future.succeededFuture();
 
                     return Future.join(resourcePatchFuture, clusterCaCertSecretFuture, ccApiSecretFuture)
                             .compose(compositeFuture -> {
                                 Secret clusterCaCertSecret = compositeFuture.resultAt(1);
-                                if (clusterCaCertSecret == null) {
+                                if (usesTlsEncryption && clusterCaCertSecret == null) {
                                     return Future.failedFuture(ReconcilerUtils.missingSecretException(clusterNamespace, clusterCaCertSecretName));
                                 }
 
                                 Secret ccApiSecret = compositeFuture.resultAt(2);
-                                if (ccApiSecret == null) {
+                                if (apiAuthEnabled && ccApiSecret == null) {
                                     return Future.failedFuture(ReconcilerUtils.missingSecretException(clusterNamespace, ccApiSecretName));
                                 }
 
                                 CruiseControlConfiguration ccConfig = new CruiseControlConfiguration(reconciliation, kafka.getSpec().getCruiseControl().getConfig().entrySet(), Map.of());
-                                KafkaClusterSecurityContext securityContext = KafkaClusterSecurityContext.fromCrd(kafka);
-                                CruiseControlApi apiClient = cruiseControlClientProvider(clusterCaCertSecret, ccApiSecret, ccConfig.isApiAuthEnabled(), securityContext.encryption() instanceof TlsEncryptionConfiguration);
+                                CruiseControlApi apiClient = cruiseControlClientProvider(clusterCaCertSecret, ccApiSecret, ccConfig.isApiAuthEnabled(), usesTlsEncryption);
 
                                 // get latest KafkaRebalance state as it may have changed (see the patching above with "refresh" annotation)
                                 return VertxUtil.toFuture(kafkaRebalanceOperator.getAsync(kafkaRebalance.getMetadata().getNamespace(), kafkaRebalance.getMetadata().getName()))
@@ -1452,6 +1478,36 @@ public class KafkaRebalanceAssemblyOperator
             }
             return false;
         }
+    }
+
+    private CompletionStage<Void> updateImbalanceTrackerConfigMap(Reconciliation reconciliation, String namespace, String clusterName) {
+        String configMapName = clusterName + KafkaAutoRebalancingReconciler.AUTO_REBALANCE_IMBALANCE_TRACKER_SUFFIX;
+        String completionTime = Instant.now().toString();
+        return kafkaOperator.getAsync(namespace, clusterName)
+                .thenCompose(kafka -> {
+                    if (kafka == null) {
+                        LOGGER.debugCr(reconciliation, "Kafka CR not found, skipping imbalance tracker ConfigMap update for {}", configMapName);
+                        return CompletableFuture.completedFuture(null);
+                    }
+                    ConfigMap desiredConfigMap = new ConfigMapBuilder()
+                            .withNewMetadata()
+                                .withName(configMapName)
+                                .withNamespace(namespace)
+                                .withLabels(Map.of(Labels.STRIMZI_CLUSTER_LABEL, clusterName))
+                                .withOwnerReferences(ModelUtils.createOwnerReference(kafka, false))
+                            .endMetadata()
+                            .withData(Map.of("lastRebalanceCompletionTime", completionTime))
+                            .build();
+                    return configMapOperator.reconcile(reconciliation, namespace, configMapName, desiredConfigMap)
+                            .thenApply(ignored -> {
+                                LOGGER.debugCr(reconciliation, "Updated imbalance tracker ConfigMap {} with completion time {}", configMapName, completionTime);
+                                return (Void) null;
+                            });
+                })
+                .exceptionally(error -> {
+                    LOGGER.warnCr(reconciliation, "Failed to update imbalance tracker ConfigMap {}: {}", configMapName, error.getMessage());
+                    return null;
+                });
     }
 
     @Override

@@ -4,8 +4,6 @@
  */
 package io.strimzi.operator.cluster.model;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.LocalObjectReference;
@@ -36,6 +34,8 @@ import io.strimzi.operator.cluster.model.securityprofiles.PodSecurityProviderCon
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.Util;
 import io.strimzi.plugin.security.profiles.PodSecurityProviderContext;
+import tools.jackson.core.JacksonException;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -194,13 +194,12 @@ public class EntityOperator extends AbstractModel {
      * Generates the Entity Operator deployment
      *
      * @param podAnnotations    Map with the annotations that will be used for the Pod metadata
-     * @param isOpenShift       Flag which identifies if we are running on OpenShift
      * @param imagePullPolicy   Image pull policy
      * @param imagePullSecrets  Image pull secrets
      *
      * @return  Kubernetes Deployment with the Entity Operator
      */
-    public Deployment generateDeployment(Map<String, String> podAnnotations, boolean isOpenShift, ImagePullPolicy imagePullPolicy, List<LocalObjectReference> imagePullSecrets) {
+    public Deployment generateDeployment(Map<String, String> podAnnotations, ImagePullPolicy imagePullPolicy, List<LocalObjectReference> imagePullSecrets) {
         PodSecurityProviderContext podSecurityProviderContext = new PodSecurityProviderContextImpl(templatePod);
 
         return WorkloadUtils.createDeployment(
@@ -221,7 +220,7 @@ public class EntityOperator extends AbstractModel {
                         templatePod != null ? templatePod.getAffinity() : null,
                         null,
                         createContainers(imagePullPolicy),
-                        getVolumes(isOpenShift),
+                        getVolumes(),
                         imagePullSecrets,
                         securityProvider.entityOperatorPodSecurityContext(podSecurityProviderContext),
                         securityProvider.entityOperatorHostUsers(podSecurityProviderContext))
@@ -241,7 +240,7 @@ public class EntityOperator extends AbstractModel {
         return containers;
     }
 
-    private List<Volume> getVolumes(boolean isOpenShift) {
+    private List<Volume> getVolumes() {
         List<Volume> volumeList = new ArrayList<>();
 
         volumeList.add(VolumeUtils.createServiceAccountVolume());
@@ -251,7 +250,7 @@ public class EntityOperator extends AbstractModel {
         }
 
         if (topicOperator != null) {
-            volumeList.addAll(topicOperator.getVolumes(templatePod, isOpenShift));
+            volumeList.addAll(topicOperator.getVolumes(templatePod));
         }
 
         if (userOperator != null) {
@@ -333,10 +332,10 @@ public class EntityOperator extends AbstractModel {
             )
         ) {
             String yaml = br.lines().collect(Collectors.joining(System.lineSeparator()));
-            ObjectMapper yamlReader = new ObjectMapper(new YAMLFactory());
+            YAMLMapper yamlReader = new YAMLMapper();
             ClusterRole cr = yamlReader.readValue(yaml, ClusterRole.class);
             rules = filterRulesByPermissions(cr.getRules(), permissions);
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             LOGGER.errorCr(reconciliation, "Failed to read entity-operator ClusterRole.", e);
             throw new RuntimeException(e);
         }

@@ -5,21 +5,17 @@
 package io.strimzi.operator.common.model;
 
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
-import java.io.StringWriter;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 
 /**
  * A Set of insertion ordered Name/Value pairs.
@@ -144,7 +140,13 @@ public class OrderedProperties {
      * @return String with one or more lines containing key=value pairs with the configuration options.
      */
     public String asPairsWithComment(String comment) {
-        return new PropertiesWriter(pairs).writeString(comment);
+        PropertiesWriter writer = new PropertiesWriter();
+
+        if (comment != null) {
+            writer.comment(comment);
+        }
+
+        return writer.options(this).toString();
     }
 
     /**
@@ -389,145 +391,6 @@ public class OrderedProperties {
                 case '\r', '\n', EOF -> true;
                 default -> false;
             };
-        }
-    }
-
-
-    /**
-     * Write values from a Map&lt;String, String&gt; in a Properties compatible format.
-     * Unlike Properties.store(), no comments are added to beginning of output and escapes sequences are
-     * minimized.
-     *
-     * Each line contains name=value.
-     * Any '=', ':', ' ', '\t', '\f', or '\n' in the name will be escaped with '\'.
-     * Any '\r', '\n' in the value will be escaped with '\'.
-     * Any leading ' ', '\t', '\f' in value will be escaped with '\'.
-     *
-     * An instance of this class is thread-safe as long as iterating the wrapped map is thread-safe.
-     */
-    static private class PropertiesWriter {
-        public static final Pattern LINE_SPLITTER = Pattern.compile("[\\r\\n]+");
-        private final Map<String, String> map;
-        private BufferedWriter bufferedWriter;
-
-        public PropertiesWriter(Map<String, String> map) {
-            this.map = map;
-        }
-
-        /**
-         * Write map values to a String.
-         *
-         * @return A String containing name=value pairs separated by newlines.
-         * @param comment A comment to be prepended to the output, or null for no comment.
-         */
-        public String writeString(String comment) {
-            StringWriter sw = new StringWriter();
-            try {
-                write(sw, comment);
-            } catch (IOException e) {
-                throw new IllegalStateException("StringWriter should not cause IOException", e);
-            }
-            return sw.toString();
-        }
-
-        /**
-         * Write map values to Writer.  The Writer is not closed.
-         *
-         * @param writer Writer to write values to.
-         * @param comment A comment to be prepended to the output, or null for no comment.
-         */
-        public void write(Writer writer, String comment) throws IOException {
-            write(new BufferedWriter(writer), comment);
-        }
-
-        /**
-         * Write map values to BufferedWriter.  The BufferedWriter is not closed.
-         *
-         * @param bufferedWriter BufferedWriter to write values to.
-         * @param comment A comment to be prepended to the output, or null for no comment.
-         */
-        public void write(BufferedWriter bufferedWriter, String comment) throws IOException {
-            this.bufferedWriter = bufferedWriter;
-            if (comment != null) {
-                writeComment(bufferedWriter, comment);
-            }
-
-            for (Map.Entry<String, String> entry : map.entrySet()) {
-                escapeKey(entry.getKey());
-                bufferedWriter.append('=');
-                escapeValue(entry.getValue());
-                bufferedWriter.newLine();
-            }
-            bufferedWriter.flush();
-        }
-
-        /**
-         * Write comment to a Writer, handling newlines embedded in the comment
-         *
-         * @param bufferedWriter BufferedWriter to write.
-         * @param comment A comment to be written
-         *
-         * @throws IOException  Throws IOException when IO operations fail
-         */
-        private static void writeComment(BufferedWriter bufferedWriter, String comment) throws IOException {
-            for (String line : LINE_SPLITTER.split(comment)) {
-                bufferedWriter.write("# ");
-                bufferedWriter.write(line);
-                bufferedWriter.newLine();
-            }
-        }
-
-        /**
-         * A properties key may not contain '=', ':', ' ', '\t', '\f', or '\n'.
-         * Escape the key
-         */
-        private void escapeKey(String k) throws IOException {
-            for (int i = 0; i < k.length(); ++i) {
-                char c = k.charAt(i);
-                switch (c) {
-                    case '\n':
-                        bufferedWriter.append("\\n");
-                        continue;
-                    case '=':
-                    case ':':
-                    case ' ':
-                    case '\t':
-                    case '\f':
-                    case '\\':
-                        bufferedWriter.append('\\');
-                }
-                bufferedWriter.append(c);
-            }
-        }
-
-        /**
-         * A properties value may not contain '\r', '\n'.  Value may not have leading white space.
-         * Escape the value
-         */
-        private void escapeValue(String v) throws IOException {
-            for (int i = 0; i < v.length(); ++i) {
-                char c = v.charAt(i);
-                switch (c) {
-                    case '\r':
-                        bufferedWriter.append("\\r");
-                        break;
-                    case '\n':
-                        bufferedWriter.append("\\n");
-                        break;
-                    case '\\':
-                        bufferedWriter.append("\\\\");
-                        break;
-                    case ' ':
-                    case '\t':
-                    case '\f':
-                        // Value may not have leading white space.
-                        if (i == 0) {
-                            bufferedWriter.append('\\');
-                        }
-                    default:
-                        bufferedWriter.append(c);
-                }
-            }
         }
     }
 }

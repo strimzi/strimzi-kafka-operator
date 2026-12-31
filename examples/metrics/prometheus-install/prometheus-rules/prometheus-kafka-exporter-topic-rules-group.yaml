@@ -1,3 +1,5 @@
+# These rules work with both Extra Metrics (`spec.extraMetrics`) and the deprecated Kafka Exporter (`spec.kafkaExporter`),
+# because both expose the same metric names.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
