@@ -6,6 +6,9 @@
 
 ### Major changes, deprecations, and removals
 
+* Changes to `KafkaConnector` resources now trigger a reconciliation of the whole `KafkaConnect` cluster instead of only the changed connector.
+  As a result, when the reconciliation of the `KafkaConnect` resource is paused or failing, changes to its connectors (including their deletion) might not be applied until it is unpaused or recovers from the failure.
+
 * n/a
 
 ## 1.4.0
