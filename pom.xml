@@ -62,6 +62,9 @@
         <central-publishing-maven-plugin.version>0.11.0</central-publishing-maven-plugin.version>
         <maven.spotbugs.version>4.7.3.4</maven.spotbugs.version>
         <maven.jacoco.version>0.8.12</maven.jacoco.version>
+        <maven.antrun.version>3.2.0</maven.antrun.version>
+        <!-- JaCoCo used for the opt-in coverage of the operator Pods in the system tests (the operator images run on Java 25) -->
+        <systemtest.jacoco.version>0.8.16</systemtest.jacoco.version>
         <maven.exec.version>3.1.0</maven.exec.version>
         <maven.resources.version>3.1.0</maven.resources.version>
 
@@ -800,6 +803,16 @@
                 <groupId>io.strimzi.test-clients</groupId>
                 <artifactId>builders</artifactId>
                 <version>${test-clients.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jacoco</groupId>
+                <artifactId>org.jacoco.agent</artifactId>
+                <version>${systemtest.jacoco.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jacoco</groupId>
+                <artifactId>org.jacoco.core</artifactId>
+                <version>${systemtest.jacoco.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

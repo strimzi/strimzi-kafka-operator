@@ -19,12 +19,14 @@ import io.strimzi.operator.common.model.Labels;
 import io.strimzi.systemtest.resources.CrdClients;
 import io.strimzi.systemtest.resources.ResourceConditions;
 import io.strimzi.systemtest.resources.ResourceOperation;
+import io.strimzi.systemtest.utils.CoverageUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.platform.commons.util.Preconditions;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -59,11 +61,24 @@ public class KafkaType implements ResourceType<Kafka> {
 
     @Override
     public void create(Kafka kafka) {
+        // No-op unless the coverage collection is enabled
+        CoverageUtils.instrumentKafka(kafka);
         client.inNamespace(kafka.getMetadata().getNamespace()).resource(kafka).create();
     }
 
     @Override
     public void update(Kafka kafka) {
+        if (CoverageUtils.isEnabled()) {
+            CoverageUtils.instrumentKafka(kafka);
+
+            // A change of the Entity Operator configuration rolls its Pod, so its coverage has to be dumped before
+            Kafka current = client.inNamespace(kafka.getMetadata().getNamespace()).withName(kafka.getMetadata().getName()).get();
+            if (current != null && current.getSpec() != null && kafka.getSpec() != null
+                    && !Objects.equals(current.getSpec().getEntityOperator(), kafka.getSpec().getEntityOperator())) {
+                CoverageUtils.dumpEntityOperator(kafka.getMetadata().getNamespace(), kafka.getMetadata().getName(), "before Entity Operator change");
+            }
+        }
+
         client.inNamespace(kafka.getMetadata().getNamespace()).resource(kafka).update();
     }
 
@@ -74,6 +89,9 @@ public class KafkaType implements ResourceType<Kafka> {
 
         Preconditions.notNull(namespaceName, "Kafka Namespace name is null!");
         Preconditions.notNull(clusterName, "Kafka cluster name is null!");
+
+        // No-op unless the coverage collection is enabled
+        CoverageUtils.dumpEntityOperator(namespaceName, clusterName, "before Kafka deletion");
 
         // important: contract that if one wants to delete Kafka cluster with CruiseControl it also trigger
         // deletion of all KafkaTopics

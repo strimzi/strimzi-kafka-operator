@@ -30,6 +30,7 @@ import io.strimzi.systemtest.enums.DeploymentTypes;
 import io.strimzi.systemtest.templates.kubernetes.ClusterRoleBindingTemplates;
 import io.strimzi.systemtest.templates.kubernetes.RoleBindingTemplates;
 import io.strimzi.systemtest.templates.kubernetes.RoleTemplates;
+import io.strimzi.systemtest.utils.CoverageUtils;
 import io.strimzi.systemtest.utils.StUtils;
 import io.strimzi.systemtest.utils.kubeUtils.objects.LeaseUtils;
 import io.strimzi.systemtest.utils.kubeUtils.rbac.RbacUtils;
@@ -434,7 +435,7 @@ public class YamlInstallation implements InstallationMethod {
             clusterOperator.getSpec().getTemplate().getSpec().getContainers().get(0).setResources(resourceRequirements);
         }
 
-        KubeResourceManager.get().createResourceWithWait(new DeploymentBuilder(clusterOperator)
+        Deployment clusterOperatorDeployment = new DeploymentBuilder(clusterOperator)
             .editMetadata()
                 .withName(clusterOperatorConfiguration.getOperatorDeploymentName())
                 .withNamespace(clusterOperatorConfiguration.getNamespaceName())
@@ -468,7 +469,11 @@ public class YamlInstallation implements InstallationMethod {
                     .endSpec()
                 .endTemplate()
             .endSpec()
-            .build()
-        );
+            .build();
+
+        // No-op unless the coverage collection is enabled
+        CoverageUtils.instrumentClusterOperator(clusterOperatorDeployment);
+
+        KubeResourceManager.get().createResourceWithWait(clusterOperatorDeployment);
     }
 }

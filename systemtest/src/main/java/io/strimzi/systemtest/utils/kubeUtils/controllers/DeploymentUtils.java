@@ -13,6 +13,7 @@ import io.fabric8.kubernetes.api.model.apps.DeploymentList;
 import io.skodjob.kubetest4j.resources.KubeResourceManager;
 import io.strimzi.systemtest.TestConstants;
 import io.strimzi.systemtest.resources.ResourceOperation;
+import io.strimzi.systemtest.utils.CoverageUtils;
 import io.strimzi.systemtest.utils.kubeUtils.objects.PodUtils;
 import io.strimzi.test.TestUtils;
 import org.apache.logging.log4j.LogManager;
@@ -43,6 +44,14 @@ public class DeploymentUtils {
      */
     public static void replace(String namespaceName, String resourceName, Consumer<Deployment> editor) {
         Deployment toBeReplaced = KubeResourceManager.get().kubeClient().getClient().resources(Deployment.class, DeploymentList.class).inNamespace(namespaceName).withName(resourceName).get();
+
+        // Changing an instrumented Deployment (i.e. the Cluster Operator) rolls its Pods, so their coverage has to be dumped before
+        if (CoverageUtils.isEnabled() && toBeReplaced.getSpec().getTemplate().getMetadata() != null
+                && toBeReplaced.getSpec().getTemplate().getMetadata().getLabels() != null
+                && toBeReplaced.getSpec().getTemplate().getMetadata().getLabels().containsKey(CoverageUtils.COVERAGE_LABEL)) {
+            CoverageUtils.dumpNamespace(namespaceName, "before replacing Deployment " + resourceName);
+        }
+
         editor.accept(toBeReplaced);
         KubeResourceManager.get().kubeClient().getClient().resources(Deployment.class, DeploymentList.class).inNamespace(namespaceName).resource(toBeReplaced).update();
     }

@@ -9,6 +9,7 @@ import io.skodjob.kubetest4j.enums.InstallType;
 import io.skodjob.kubetest4j.installation.InstallationMethod;
 import io.skodjob.kubetest4j.resources.KubeResourceManager;
 import io.strimzi.systemtest.Environment;
+import io.strimzi.systemtest.utils.CoverageUtils;
 import io.strimzi.systemtest.utils.kubeUtils.NamespaceUtils;
 
 /**
@@ -119,6 +120,7 @@ public class SetupClusterOperator {
     public void createClusterOperatorNamespace() {
         if (KubeResourceManager.get().kubeClient().namespaceExists(clusterOperatorConfiguration.getNamespaceName())) {
             if (clusterOperatorConfiguration.shouldDeleteNamespace()) {
+                CoverageUtils.dumpNamespace(clusterOperatorConfiguration.getNamespaceName(), "before re-creating the Cluster Operator Namespace");
                 Namespace coNamespace = KubeResourceManager.get().kubeClient().getClient().namespaces().withName(clusterOperatorConfiguration.getNamespaceName()).get();
                 KubeResourceManager.get().deleteResourceWithWait(coNamespace);
             } else {

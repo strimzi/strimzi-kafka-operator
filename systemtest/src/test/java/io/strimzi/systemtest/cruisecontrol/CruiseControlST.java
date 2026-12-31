@@ -48,6 +48,7 @@ import io.strimzi.systemtest.templates.crd.KafkaTopicTemplates;
 import io.strimzi.systemtest.templates.specific.ScraperTemplates;
 import io.strimzi.systemtest.utils.AdminClientUtils;
 import io.strimzi.systemtest.utils.ClientUtils;
+import io.strimzi.systemtest.utils.CoverageUtils;
 import io.strimzi.systemtest.utils.RollingUpdateUtils;
 import io.strimzi.systemtest.utils.StUtils;
 import io.strimzi.systemtest.utils.VerificationUtils;
@@ -1217,6 +1218,7 @@ public class CruiseControlST extends AbstractST {
         final String krUid = CrdClients.kafkaRebalanceClient().inNamespace(testStorage.getNamespaceName()).withName(imbalanceKrName).get().getMetadata().getUid();
 
         LOGGER.info("Simulating operator crash by deleting operator pod");
+        CoverageUtils.dumpNamespace(SetupClusterOperator.getInstance().getOperatorNamespace(), "before deleting the Cluster Operator Pod");
         KubeResourceManager.get().kubeClient().listPodsByPrefixInName(SetupClusterOperator.getInstance().getOperatorNamespace(), SetupClusterOperator.getInstance().getOperatorDeploymentName())
                 .forEach(pod -> KubeResourceManager.get().deleteResourceWithoutWait(pod));
 
