@@ -53,6 +53,7 @@ Please let us know by adding your company name and, if you want, a description o
 * [Amavie](https://amavie.ai/)
     * Use Strimzi to run Apache Kafka in KRaft mode on GKE for the domain events, notifications and real-time chat updates of an AI character app.
 * [Oreon IT](https://www.oreonit.com/)
+* [BlaBlaCar](https://www.blablacar.com/)
 
 ### Vendors
 
