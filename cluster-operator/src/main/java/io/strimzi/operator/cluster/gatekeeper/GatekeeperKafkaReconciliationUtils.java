@@ -85,41 +85,37 @@ public class GatekeeperKafkaReconciliationUtils {
     }
 
     /**
-     * Runs the exit phase for the Kafka resource. When the reconciliation failed, the returned Future fails with the same
-     * error and with the status returned by the exit phase.
+     * Runs the exit phase for the Kafka resource. When the reconciliation or any of the exit plugins failed, the returned
+     * Future fails with the error and with the status which should be persisted.
      */
     private static Future<KafkaStatus> kafkaExit(Reconciliation reconciliation, Kafka kafka, List<KafkaNodePool> nodePools, AsyncResult<KafkaStatus> result) {
         BiFunction<Kafka, KafkaStatus, CompletionStage<KafkaStatus>> exit = (resource, status) ->
                 ClusterOperatorGatekeeperPluginInvoker.kafkaExit(new GatekeeperKafkaExitContextImpl(), resource, nodePools, status);
 
         if (result.succeeded()) {
-            return GatekeeperReconciliationUtils.runExit(reconciliation, kafka, result.result(), exit);
+            return GatekeeperReconciliationUtils.runExit(reconciliation, kafka, result.result(), null, exit);
         } else if (result.cause() instanceof ReconciliationException e) {
-            return GatekeeperReconciliationUtils.runExit(reconciliation, kafka, (KafkaStatus) e.getStatus(), exit)
-                    .compose(status -> Future.failedFuture(new ReconciliationException(status, e.getCause())));
+            return GatekeeperReconciliationUtils.runExit(reconciliation, kafka, (KafkaStatus) e.getStatus(), e.getCause(), exit);
         } else {
             return Future.failedFuture(result.cause());
         }
     }
 
     /**
-     * Runs the exit phase for a single KafkaNodePool. If it fails, the failure is logged and the status computed before the
-     * exit phase is used. The plugins receive copies of the resources, because this phase runs in the middle of the
-     * reconciliation which still uses them.
+     * Runs the exit phase for a single KafkaNodePool. The plugins receive copies of the resources, because this phase runs in
+     * the middle of the reconciliation which still uses them.
      *
-     * @param reconciliation    Reconciliation marker
      * @param kafka             The Kafka custom resource being reconciled
      * @param nodePool          The KafkaNodePool resource whose status is being updated
      * @param status            The status computed for the KafkaNodePool resource
      *
-     * @return  Future that completes with the KafkaNodePool status after it passed through the exit phase
+     * @return  Future that completes with the KafkaNodePool status after it passed through the exit phase. When any of the
+     *          plugins failed, it fails with {@link ReconciliationException} with the status which should be persisted.
      */
-    public static Future<KafkaNodePoolStatus> kafkaNodePoolExit(Reconciliation reconciliation, Kafka kafka, KafkaNodePool nodePool, KafkaNodePoolStatus status) {
-        return GatekeeperReconciliationUtils.runExit(
-                reconciliation,
-                new KafkaNodePoolBuilder(nodePool).build(),
-                status,
-                (resource, newStatus) -> ClusterOperatorGatekeeperPluginInvoker.kafkaNodePoolExit(new GatekeeperKafkaExitContextImpl(), new KafkaBuilder(kafka).build(), resource, newStatus));
+    public static Future<KafkaNodePoolStatus> kafkaNodePoolExit(Kafka kafka, KafkaNodePool nodePool, KafkaNodePoolStatus status) {
+        return VertxUtil.toFuture(ClusterOperatorGatekeeperPluginInvoker.kafkaNodePoolExit(
+                        new GatekeeperKafkaExitContextImpl(), new KafkaBuilder(kafka).build(), new KafkaNodePoolBuilder(nodePool).build(), status))
+                .recover(error -> Future.failedFuture(Util.maybeUnwrapCompletionException(error)));
     }
 
     /**

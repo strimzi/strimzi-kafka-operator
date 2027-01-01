@@ -13,6 +13,7 @@ import io.strimzi.api.kafka.model.user.KafkaUserList;
 import io.strimzi.api.kafka.model.user.KafkaUserStatus;
 import io.strimzi.operator.common.MetricsProvider;
 import io.strimzi.operator.common.MicrometerMetricsProvider;
+import io.strimzi.operator.common.ReconciliationException;
 import io.strimzi.operator.common.metrics.MetricsHolder;
 import io.strimzi.operator.common.model.NamespaceAndName;
 import io.strimzi.operator.common.model.StatusUtils;
@@ -317,6 +318,50 @@ public class UserControllerMockTest {
             assertThat(metrics.meterRegistry().get(MetricsHolder.METRICS_RESOURCES).tag("kind", "KafkaUser").tag("namespace", namespace).gauge().value(), is(1.0));
             assertThat(metrics.meterRegistry().get(MetricsHolder.METRICS_RECONCILIATIONS_FAILED).tag("kind", "KafkaUser").tag("namespace", namespace).counter().count(), is(greaterThanOrEqualTo(1.0)));
             assertThat(metrics.meterRegistry().get(MetricsHolder.METRICS_RECONCILIATIONS).tag("kind", "KafkaUser").tag("namespace", namespace).counter().count(), is(greaterThanOrEqualTo(1.0)));
+        } finally {
+            controller.stop();
+        }
+    }
+
+    @Test
+    public void testFailedReconciliationWithStatus() {
+        // Mock the UserOperator => it fails, but provides a status (for example because of failed Gatekeeper exit plugin)
+        when(mockKafkaUserOperator.reconcile(any(), any(), any())).thenAnswer(i -> {
+            KafkaUserStatus status = new KafkaUserStatus();
+            status.setUsername("my-username");
+            StatusUtils.setStatusConditionAndObservedGeneration(i.getArgument(1), status, (Throwable) null);
+            return CompletableFuture.failedFuture(new ReconciliationException(status, new RuntimeException("Something failed")));
+        });
+
+        UserController controller = new UserController(
+                ResourceUtils.createUserOperatorConfigForUserControllerTesting(namespace, Map.of(), 120000, 10, 1, ""),
+                secretOperator,
+                kafkaUserOps,
+                mockKafkaUserOperator,
+                new MicrometerMetricsProvider(new SimpleMeterRegistry())
+        );
+
+        controller.start();
+
+        try {
+            kafkaUserOps.resource(namespace, ResourceUtils.createKafkaUserTls(namespace)).create();
+
+            TestUtils.waitFor(
+                    "KafkaUser status to be updated",
+                    100,
+                    10_000,
+                    () -> {
+                        KafkaUser u = kafkaUserOps.get(namespace, NAME);
+                        return u != null && u.getStatus() != null && u.getStatus().getConditions() != null;
+                    }
+            );
+
+            KafkaUserStatus status = kafkaUserOps.get(namespace, NAME).getStatus();
+            assertThat(status.getUsername(), is("my-username"));
+            assertThat(status.getConditions().size(), is(1));
+            assertThat(status.getConditions().get(0).getType(), is("NotReady"));
+            assertThat(status.getConditions().get(0).getReason(), is("RuntimeException"));
+            assertThat(status.getConditions().get(0).getMessage(), is("Something failed"));
         } finally {
             controller.stop();
         }

@@ -14,6 +14,7 @@ import io.strimzi.api.kafka.model.user.KafkaUserList;
 import io.strimzi.api.kafka.model.user.KafkaUserStatus;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.ReconciliationException;
 import io.strimzi.operator.common.ReconciliationLogger;
 import io.strimzi.operator.common.Util;
 import io.strimzi.operator.common.controller.AbstractControllerLoop;
@@ -128,7 +129,13 @@ public class UserControllerLoop extends AbstractControllerLoop {
                     metrics().failedReconciliationsCounter(reconciliation.namespace()).increment();
 
                     if (user != null) {
-                        StatusUtils.setStatusConditionAndObservedGeneration(user, status, e);
+                        if (e.getCause() instanceof ReconciliationException re && re.getStatus() instanceof KafkaUserStatus failedStatus) {
+                            // The reconciliation failed but produced a status (some of the Gatekeeper exit plugins failed)
+                            status = failedStatus;
+                            StatusUtils.replaceReadyWithNotReady(status, re.getCause());
+                        } else {
+                            StatusUtils.setStatusConditionAndObservedGeneration(user, status, e);
+                        }
                     }
                 } finally {
                     // Update the status if the user exists

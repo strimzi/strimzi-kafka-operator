@@ -72,6 +72,7 @@ import io.strimzi.operator.common.AdminClientProvider;
 import io.strimzi.operator.common.Annotations;
 import io.strimzi.operator.common.BackOff;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.ReconciliationException;
 import io.strimzi.operator.common.ReconciliationLogger;
 import io.strimzi.operator.common.Util;
 import io.strimzi.operator.common.auth.Identity;
@@ -1229,7 +1230,8 @@ public class KafkaReconciler {
     /**
      * Updates the statuses of the used KafkaNodePools with the used node IDs. Also prepares the list of used node pools
      * for the Kafka CR status (but the Kafka status is not updated in this method). The new statuses pass through the exit
-     * phase of the Gatekeeper plugins before they are compared with the current statuses and updated.
+     * phase of the Gatekeeper plugins before they are compared with the current statuses and updated. When any of the plugins
+     * fails, the statuses of all node pools are still updated before the reconciliation fails.
      *
      * @param kafkaStatus   The status of the Kafka CR to add the list of node pools belonging to it
      *
@@ -1247,8 +1249,17 @@ public class KafkaReconciler {
                     .withObservedGeneration(nodePool.getMetadata().getGeneration())
                     .build();
 
-            statusUpdateFutures.add(GatekeeperKafkaReconciliationUtils.kafkaNodePoolExit(reconciliation, kafkaCr, nodePool, newStatus)
-                    .compose(status -> maybeUpdateNodePoolStatus(nodePool, status)));
+            statusUpdateFutures.add(GatekeeperKafkaReconciliationUtils.kafkaNodePoolExit(kafkaCr, nodePool, newStatus)
+                    .compose(status -> maybeUpdateNodePoolStatus(nodePool, status), error -> {
+                        if (error instanceof ReconciliationException e) {
+                            // Some of the plugins failed => the status has to be updated anyway because it contains the
+                            // node IDs. But the reconciliation should fail.
+                            return maybeUpdateNodePoolStatus(nodePool, (KafkaNodePoolStatus) e.getStatus())
+                                    .compose(i -> Future.failedFuture(e.getCause()));
+                        } else {
+                            return Future.failedFuture(error);
+                        }
+                    }));
         }
 
         // Sets the list of used Node Pools in the Kafka CR status

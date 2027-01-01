@@ -85,10 +85,9 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @return  A completion stage with the KafkaMirrorMaker2 resource after it passed through all the plugins
      */
     public static CompletionStage<KafkaMirrorMaker2> kafkaMirrorMaker2Entry(GatekeeperKafkaMirrorMaker2EntryContext context, KafkaMirrorMaker2 kafkaMirrorMaker2) {
-        return chain(
+        return entry(
                 GatekeeperKafkaMirrorMaker2MutatingPlugin.class,
                 GatekeeperKafkaMirrorMaker2ValidatingPlugin.class,
-                Phase.ENTRY,
                 kafkaMirrorMaker2,
                 (plugin, current) -> plugin.kafkaMirrorMaker2Entry(context, current),
                 (plugin, current) -> plugin.kafkaMirrorMaker2Entry(context, copy(current, item -> new KafkaMirrorMaker2Builder(item).build())));
@@ -103,14 +102,15 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @param kafkaMirrorMaker2   The KafkaMirrorMaker2 custom resource being reconciled
      * @param status    The status computed for the KafkaMirrorMaker2 resource
      *
-     * @return  A completion stage with the KafkaMirrorMaker2 status after it passed through all the plugins
+     * @return  A completion stage with the KafkaMirrorMaker2 status after it passed through all the plugins. When any of them failed,
+     *          it fails with a ReconciliationException with the status from the plugins that did not fail.
      */
     public static CompletionStage<KafkaMirrorMaker2Status> kafkaMirrorMaker2Exit(GatekeeperKafkaMirrorMaker2ExitContext context, KafkaMirrorMaker2 kafkaMirrorMaker2, KafkaMirrorMaker2Status status) {
-        return chain(
+        return exit(
                 GatekeeperKafkaMirrorMaker2MutatingPlugin.class,
                 GatekeeperKafkaMirrorMaker2ValidatingPlugin.class,
-                Phase.EXIT,
                 status,
+                item -> new KafkaMirrorMaker2StatusBuilder(item).build(),
                 (plugin, current) -> plugin.kafkaMirrorMaker2Exit(context, kafkaMirrorMaker2, current),
                 (plugin, current) -> plugin.kafkaMirrorMaker2Exit(context, copy(kafkaMirrorMaker2, item -> new KafkaMirrorMaker2Builder(item).build()), copy(current, item -> new KafkaMirrorMaker2StatusBuilder(item).build())));
     }
@@ -125,10 +125,9 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @return  A completion stage with the KafkaBridge resource after it passed through all the plugins
      */
     public static CompletionStage<KafkaBridge> kafkaBridgeEntry(GatekeeperKafkaBridgeEntryContext context, KafkaBridge kafkaBridge) {
-        return chain(
+        return entry(
                 GatekeeperKafkaBridgeMutatingPlugin.class,
                 GatekeeperKafkaBridgeValidatingPlugin.class,
-                Phase.ENTRY,
                 kafkaBridge,
                 (plugin, current) -> plugin.kafkaBridgeEntry(context, current),
                 (plugin, current) -> plugin.kafkaBridgeEntry(context, copy(current, item -> new KafkaBridgeBuilder(item).build())));
@@ -143,14 +142,15 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @param kafkaBridge   The KafkaBridge custom resource being reconciled
      * @param status    The status computed for the KafkaBridge resource
      *
-     * @return  A completion stage with the KafkaBridge status after it passed through all the plugins
+     * @return  A completion stage with the KafkaBridge status after it passed through all the plugins. When any of them failed,
+     *          it fails with a ReconciliationException with the status from the plugins that did not fail.
      */
     public static CompletionStage<KafkaBridgeStatus> kafkaBridgeExit(GatekeeperKafkaBridgeExitContext context, KafkaBridge kafkaBridge, KafkaBridgeStatus status) {
-        return chain(
+        return exit(
                 GatekeeperKafkaBridgeMutatingPlugin.class,
                 GatekeeperKafkaBridgeValidatingPlugin.class,
-                Phase.EXIT,
                 status,
+                item -> new KafkaBridgeStatusBuilder(item).build(),
                 (plugin, current) -> plugin.kafkaBridgeExit(context, kafkaBridge, current),
                 (plugin, current) -> plugin.kafkaBridgeExit(context, copy(kafkaBridge, item -> new KafkaBridgeBuilder(item).build()), copy(current, item -> new KafkaBridgeStatusBuilder(item).build())));
     }
@@ -165,10 +165,9 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @return  A completion stage with the KafkaRebalance resource after it passed through all the plugins
      */
     public static CompletionStage<KafkaRebalance> kafkaRebalanceEntry(GatekeeperKafkaRebalanceEntryContext context, KafkaRebalance kafkaRebalance) {
-        return chain(
+        return entry(
                 GatekeeperKafkaRebalanceMutatingPlugin.class,
                 GatekeeperKafkaRebalanceValidatingPlugin.class,
-                Phase.ENTRY,
                 kafkaRebalance,
                 (plugin, current) -> plugin.kafkaRebalanceEntry(context, current),
                 (plugin, current) -> plugin.kafkaRebalanceEntry(context, copy(current, item -> new KafkaRebalanceBuilder(item).build())));
@@ -183,14 +182,15 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @param kafkaRebalance   The KafkaRebalance custom resource being reconciled
      * @param status    The status computed for the KafkaRebalance resource
      *
-     * @return  A completion stage with the KafkaRebalance status after it passed through all the plugins
+     * @return  A completion stage with the KafkaRebalance status after it passed through all the plugins. When any of them failed,
+     *          it fails with a ReconciliationException with the status from the plugins that did not fail.
      */
     public static CompletionStage<KafkaRebalanceStatus> kafkaRebalanceExit(GatekeeperKafkaRebalanceExitContext context, KafkaRebalance kafkaRebalance, KafkaRebalanceStatus status) {
-        return chain(
+        return exit(
                 GatekeeperKafkaRebalanceMutatingPlugin.class,
                 GatekeeperKafkaRebalanceValidatingPlugin.class,
-                Phase.EXIT,
                 status,
+                item -> new KafkaRebalanceStatusBuilder(item).build(),
                 (plugin, current) -> plugin.kafkaRebalanceExit(context, kafkaRebalance, current),
                 (plugin, current) -> plugin.kafkaRebalanceExit(context, copy(kafkaRebalance, item -> new KafkaRebalanceBuilder(item).build()), copy(current, item -> new KafkaRebalanceStatusBuilder(item).build())));
     }
@@ -207,10 +207,9 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @return  A completion stage with the Kafka resource and its KafkaNodePool resources after they passed through all the plugins
      */
     public static CompletionStage<KafkaAndKafkaNodePools> kafkaEntry(GatekeeperKafkaEntryContext context, Kafka kafka, List<KafkaNodePool> kafkaNodePools) {
-        return chain(
+        return entry(
                 GatekeeperKafkaMutatingPlugin.class,
                 GatekeeperKafkaValidatingPlugin.class,
-                Phase.ENTRY,
                 new KafkaAndKafkaNodePools(kafka, kafkaNodePools),
                 (plugin, current) -> plugin.kafkaEntry(context, current.kafka(), current.kafkaNodePools()),
                 (plugin, current) -> plugin.kafkaEntry(context, copy(current.kafka(), item -> new KafkaBuilder(item).build()), copyList(current.kafkaNodePools(), item -> new KafkaNodePoolBuilder(item).build())));
@@ -226,14 +225,15 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @param kafkaNodePools   The KafkaNodePool resources belonging to the Kafka
      * @param status            The status computed for the Kafka resource
      *
-     * @return  A completion stage with the Kafka status after it passed through all the plugins
+     * @return  A completion stage with the Kafka status after it passed through all the plugins. When any of them failed,
+     *          it fails with a ReconciliationException with the status from the plugins that did not fail.
      */
     public static CompletionStage<KafkaStatus> kafkaExit(GatekeeperKafkaExitContext context, Kafka kafka, List<KafkaNodePool> kafkaNodePools, KafkaStatus status) {
-        return chain(
+        return exit(
                 GatekeeperKafkaMutatingPlugin.class,
                 GatekeeperKafkaValidatingPlugin.class,
-                Phase.EXIT,
                 status,
+                item -> new KafkaStatusBuilder(item).build(),
                 (plugin, current) -> plugin.kafkaExit(context, kafka, kafkaNodePools, current),
                 (plugin, current) -> plugin.kafkaExit(context, copy(kafka, item -> new KafkaBuilder(item).build()), copyList(kafkaNodePools, item -> new KafkaNodePoolBuilder(item).build()), copy(current, item -> new KafkaStatusBuilder(item).build())));
     }
@@ -248,14 +248,15 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @param kafkaNodePool     The KafkaNodePool resource whose status is being processed
      * @param status            The status computed for the KafkaNodePool resource
      *
-     * @return  A completion stage with the KafkaNodePool status after it passed through all the plugins
+     * @return  A completion stage with the KafkaNodePool status after it passed through all the plugins. When any of them failed,
+     *          it fails with a ReconciliationException with the status from the plugins that did not fail.
      */
     public static CompletionStage<KafkaNodePoolStatus> kafkaNodePoolExit(GatekeeperKafkaExitContext context, Kafka kafka, KafkaNodePool kafkaNodePool, KafkaNodePoolStatus status) {
-        return chain(
+        return exit(
                 GatekeeperKafkaMutatingPlugin.class,
                 GatekeeperKafkaValidatingPlugin.class,
-                Phase.EXIT,
                 status,
+                item -> new KafkaNodePoolStatusBuilder(item).build(),
                 (plugin, current) -> plugin.kafkaNodePoolExit(context, kafka, kafkaNodePool, current),
                 (plugin, current) -> plugin.kafkaNodePoolExit(context, copy(kafka, item -> new KafkaBuilder(item).build()), copy(kafkaNodePool, item -> new KafkaNodePoolBuilder(item).build()), copy(current, item -> new KafkaNodePoolStatusBuilder(item).build())));
     }
@@ -272,10 +273,9 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @return  A completion stage with the KafkaConnect resource and its KafkaConnector resources after they passed through all the plugins
      */
     public static CompletionStage<KafkaConnectAndKafkaConnectors> kafkaConnectEntry(GatekeeperKafkaConnectEntryContext context, KafkaConnect kafkaConnect, List<KafkaConnector> kafkaConnectors) {
-        return chain(
+        return entry(
                 GatekeeperKafkaConnectMutatingPlugin.class,
                 GatekeeperKafkaConnectValidatingPlugin.class,
-                Phase.ENTRY,
                 new KafkaConnectAndKafkaConnectors(kafkaConnect, kafkaConnectors),
                 (plugin, current) -> plugin.kafkaConnectEntry(context, current.kafkaConnect(), current.kafkaConnectors()),
                 (plugin, current) -> plugin.kafkaConnectEntry(context, copy(current.kafkaConnect(), item -> new KafkaConnectBuilder(item).build()), copyList(current.kafkaConnectors(), item -> new KafkaConnectorBuilder(item).build())));
@@ -291,14 +291,15 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @param kafkaConnectors   The KafkaConnector resources belonging to the KafkaConnect
      * @param status            The status computed for the KafkaConnect resource
      *
-     * @return  A completion stage with the KafkaConnect status after it passed through all the plugins
+     * @return  A completion stage with the KafkaConnect status after it passed through all the plugins. When any of them failed,
+     *          it fails with a ReconciliationException with the status from the plugins that did not fail.
      */
     public static CompletionStage<KafkaConnectStatus> kafkaConnectExit(GatekeeperKafkaConnectExitContext context, KafkaConnect kafkaConnect, List<KafkaConnector> kafkaConnectors, KafkaConnectStatus status) {
-        return chain(
+        return exit(
                 GatekeeperKafkaConnectMutatingPlugin.class,
                 GatekeeperKafkaConnectValidatingPlugin.class,
-                Phase.EXIT,
                 status,
+                item -> new KafkaConnectStatusBuilder(item).build(),
                 (plugin, current) -> plugin.kafkaConnectExit(context, kafkaConnect, kafkaConnectors, current),
                 (plugin, current) -> plugin.kafkaConnectExit(context, copy(kafkaConnect, item -> new KafkaConnectBuilder(item).build()), copyList(kafkaConnectors, item -> new KafkaConnectorBuilder(item).build()), copy(current, item -> new KafkaConnectStatusBuilder(item).build())));
     }
@@ -313,14 +314,15 @@ public class ClusterOperatorGatekeeperPluginInvoker extends AbstractGatekeeperPl
      * @param kafkaConnector     The KafkaConnector resource whose status is being processed
      * @param status            The status computed for the KafkaConnector resource
      *
-     * @return  A completion stage with the KafkaConnector status after it passed through all the plugins
+     * @return  A completion stage with the KafkaConnector status after it passed through all the plugins. When any of them failed,
+     *          it fails with a ReconciliationException with the status from the plugins that did not fail.
      */
     public static CompletionStage<KafkaConnectorStatus> kafkaConnectorExit(GatekeeperKafkaConnectExitContext context, KafkaConnect kafkaConnect, KafkaConnector kafkaConnector, KafkaConnectorStatus status) {
-        return chain(
+        return exit(
                 GatekeeperKafkaConnectMutatingPlugin.class,
                 GatekeeperKafkaConnectValidatingPlugin.class,
-                Phase.EXIT,
                 status,
+                item -> new KafkaConnectorStatusBuilder(item).build(),
                 (plugin, current) -> plugin.kafkaConnectorExit(context, kafkaConnect, kafkaConnector, current),
                 (plugin, current) -> plugin.kafkaConnectorExit(context, copy(kafkaConnect, item -> new KafkaConnectBuilder(item).build()), copy(kafkaConnector, item -> new KafkaConnectorBuilder(item).build()), copy(current, item -> new KafkaConnectorStatusBuilder(item).build())));
     }

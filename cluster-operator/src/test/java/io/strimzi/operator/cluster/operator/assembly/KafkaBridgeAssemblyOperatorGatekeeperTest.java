@@ -8,6 +8,7 @@ import io.fabric8.kubernetes.api.model.apps.Deployment;
 import io.strimzi.api.kafka.model.bridge.KafkaBridge;
 import io.strimzi.api.kafka.model.bridge.KafkaBridgeBuilder;
 import io.strimzi.api.kafka.model.bridge.KafkaBridgeStatus;
+import io.strimzi.api.kafka.model.common.Condition;
 import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
 import io.strimzi.operator.cluster.ResourceUtils;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
@@ -173,13 +174,17 @@ public class KafkaBridgeAssemblyOperatorGatekeeperTest {
     }
 
     @Test
-    public void testExitFailureKeepsComputedStatus() {
-        GatekeeperPluginFactory.initializeForTests(List.of(new RejectingPlugin(false, true, false)));
+    public void testExitFailureFailsReconciliationAndKeepsChangesFromOtherPlugins() {
+        // The exit runs in reverse order => the mutating plugin runs once before and once after the failing plugin
+        GatekeeperPluginFactory.initializeForTests(List.of(new MutatingPlugin(), new RejectingPlugin(false, true, false), new MutatingPlugin()));
 
-        Future<KafkaBridgeStatus> result = operator.createOrUpdate(RECONCILIATION, RESOURCE);
+        KafkaBridgeStatus status = failedStatus(operator.createOrUpdate(RECONCILIATION, RESOURCE));
 
-        assertThat(result.succeeded(), is(true));
-        assertThat(result.result().getConditions().get(0).getType(), is("Ready"));
+        assertThat(order, contains("entry", "entry", "exit", "exit"));
+        assertThat(status.getObservedGeneration(), is(1874L));
+        assertThat(status.getConditions().stream().map(Condition::getType).toList(), is(List.of("NotReady")));
+        assertThat(status.getConditions().get(0).getReason(), is("IllegalArgumentException"));
+        assertThat(status.getConditions().get(0).getMessage(), is("rejected by plugin"));
     }
 
     @Test
