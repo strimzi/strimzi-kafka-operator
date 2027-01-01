@@ -157,6 +157,8 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
 
         final boolean hasZeroReplicas = connect.getReplicas() == 0;
         final boolean useConnectorResources = isUseResources(kafkaConnect);
+        // The Connect REST API client is needed only when the connector resources are used and the Connect cluster is not scaled to zero
+        final KafkaConnectApi apiClient = useConnectorResources && !hasZeroReplicas ? connectClientProvider.apply(vertx) : null;
         final AtomicReference<String> image = new AtomicReference<>();
         String initCrbName = KafkaConnectResources.initContainerClusterRoleBindingName(kafkaConnect.getMetadata().getName(), namespace);
         ClusterRoleBinding initCrb = connect.generateClusterRoleBinding();
@@ -197,8 +199,8 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
                 .compose(i -> connectPodDisruptionBudget(reconciliation, namespace, connect))
                 .compose(i -> reconcilePodSet(reconciliation, connect, podAnnotations, controllerAnnotations, image.get()))
                 .compose(i -> Future.join(
-                        useConnectorResources && !hasZeroReplicas ? reconcileAvailableConnectorPlugins(reconciliation, KafkaConnectResources.qualifiedServiceName(reconciliation.name(), namespace), kafkaConnectStatus) : Future.succeededFuture(),
-                        useConnectorResources ? reconcileConnectors(reconciliation, kafkaConnect, connectors, hasZeroReplicas) : Future.succeededFuture()
+                        useConnectorResources && !hasZeroReplicas ? reconcileAvailableConnectorPlugins(reconciliation, KafkaConnectResources.qualifiedServiceName(reconciliation.name(), namespace), apiClient, kafkaConnectStatus) : Future.succeededFuture(),
+                        useConnectorResources ? reconcileConnectors(reconciliation, apiClient, kafkaConnect, connectors, hasZeroReplicas) : Future.succeededFuture()
                 ))
                 .onComplete(reconciliationResult -> {
                     StatusUtils.setStatusConditionAndObservedGeneration(kafkaConnect, kafkaConnectStatus, reconciliationResult.cause());
@@ -320,12 +322,12 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
      *
      * @param reconciliation    Reconciliation marker
      * @param host              Kafka Connect REST API host
+     * @param apiClient         Kafka Connect REST API client
      * @param connectStatus     Status of the KafkaConnect custom resource (will be used to set the available connector plugins)
      *
      * @return  Future that succeeds once the list of connector plugins from the Connect REST API is obtained and stored in the status.
      */
-    private Future<Void> reconcileAvailableConnectorPlugins(Reconciliation reconciliation, String host, KafkaConnectStatus connectStatus)  {
-        KafkaConnectApi apiClient = connectClientProvider.apply(vertx);
+    private Future<Void> reconcileAvailableConnectorPlugins(Reconciliation reconciliation, String host, KafkaConnectApi apiClient, KafkaConnectStatus connectStatus)  {
         return Future.fromCompletionStage(apiClient.listConnectorPlugins(reconciliation, host, port))
                 .compose(connectorPlugins -> {
                     LOGGER.debugCr(reconciliation, "Setting list of connector plugins in Kafka Connect status");
@@ -338,13 +340,14 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
      * Reconcile all the connectors selected by the given connect instance, updated each connectors status with the result.
      *
      * @param reconciliation    Reconciliation marker
+     * @param apiClient         Kafka Connect REST API client (can be null when the Connect cluster is scaled to 0 replicas)
      * @param connect           KafkaConnect custom resource
      * @param connectors        List of KafkaConnector resources
      * @param scaledToZero      Indicated whether the related Connect cluster is currently scaled to 0 replicas
      *
      * @return A future, failed if any of the connectors' statuses could not be updated.
      */
-    private Future<Void> reconcileConnectors(Reconciliation reconciliation, KafkaConnect connect, List<KafkaConnector> desiredConnectors, boolean scaledToZero) {
+    private Future<Void> reconcileConnectors(Reconciliation reconciliation, KafkaConnectApi apiClient, KafkaConnect connect, List<KafkaConnector> desiredConnectors, boolean scaledToZero) {
         String connectName = connect.getMetadata().getName();
         String namespace = connect.getMetadata().getNamespace();
 
@@ -357,7 +360,6 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
                     ).mapEmpty();
         } else {
             String host = KafkaConnectResources.qualifiedServiceName(connectName, namespace);
-            KafkaConnectApi apiClient = connectClientProvider.apply(vertx);
 
             return Future.fromCompletionStage(apiClient.list(reconciliation, host, port))
                     .compose(runningConnectorNames -> {
