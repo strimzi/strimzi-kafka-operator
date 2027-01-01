@@ -50,6 +50,7 @@ import io.strimzi.systemtest.templates.crd.KafkaTopicTemplates;
 import io.strimzi.systemtest.templates.crd.KafkaUserTemplates;
 import io.strimzi.systemtest.templates.specific.ScraperTemplates;
 import io.strimzi.systemtest.utils.ClientUtils;
+import io.strimzi.systemtest.utils.StUtils;
 import io.strimzi.systemtest.utils.kafkaUtils.KafkaUtils;
 import io.strimzi.systemtest.utils.specific.MetricsUtils;
 import io.strimzi.test.TestUtils;
@@ -374,6 +375,8 @@ public class NetworkPoliciesST extends AbstractST {
                 .endMetadata()
                 .build()
         );
+        // only the pull Secret: the default NetworkPolicy that createNamespaceAndPrepare() adds is not wanted here
+        StUtils.copyImagePullSecrets(secondNamespace);
         cluster.setNamespace(secondNamespace);
 
         KubeResourceManager.get().createResourceWithWait(
