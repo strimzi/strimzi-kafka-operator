@@ -132,6 +132,11 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
 
     @Override
     protected Future<KafkaConnectStatus> createOrUpdate(Reconciliation reconciliation, KafkaConnect kafkaConnect) {
+        return connectorsForReconciliation(reconciliation, kafkaConnect)
+                .compose(connectors -> createOrUpdateConnect(reconciliation, kafkaConnect, connectors));
+    }
+
+    protected Future<KafkaConnectStatus> createOrUpdateConnect(Reconciliation reconciliation, KafkaConnect kafkaConnect, List<KafkaConnector> connectors) {
         KafkaConnectCluster connect;
         KafkaConnectBuild build;
         KafkaConnectStatus kafkaConnectStatus = new KafkaConnectStatus();
@@ -193,7 +198,7 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
                 .compose(i -> reconcilePodSet(reconciliation, connect, podAnnotations, controllerAnnotations, image.get()))
                 .compose(i -> Future.join(
                         useConnectorResources && !hasZeroReplicas ? reconcileAvailableConnectorPlugins(reconciliation, KafkaConnectResources.qualifiedServiceName(reconciliation.name(), namespace), kafkaConnectStatus) : Future.succeededFuture(),
-                        useConnectorResources ? reconcileConnectors(reconciliation, kafkaConnect, hasZeroReplicas) : Future.succeededFuture()
+                        useConnectorResources ? reconcileConnectors(reconciliation, kafkaConnect, connectors, hasZeroReplicas) : Future.succeededFuture()
                 ))
                 .onComplete(reconciliationResult -> {
                     StatusUtils.setStatusConditionAndObservedGeneration(kafkaConnect, kafkaConnectStatus, reconciliationResult.cause());
@@ -261,6 +266,36 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
     }
 
     /**
+     * Gets the KafkaConnector resources that should be reconciled with this Connect cluster. If connector resources are
+     * disabled, it returns an empty list. This should be called only from the createOrUpdate method because it has
+     * custom error handling tailored for that.
+     *
+     * @param reconciliation    Reconciliation marker
+     * @param kafkaConnect      Kafka Connect cluster
+     *
+     * @return  List of connectors
+     */
+    private Future<List<KafkaConnector>> connectorsForReconciliation(Reconciliation reconciliation, KafkaConnect kafkaConnect)   {
+        if (isUseResources(kafkaConnect))    {
+            return VertxUtil.toFuture(connectorOperator.listAsync(reconciliation.namespace(), new LabelSelectorBuilder().addToMatchLabels(Labels.STRIMZI_CLUSTER_LABEL, reconciliation.name()).build()))
+                    .recover(error -> {
+                        LOGGER.errorCr(reconciliation, "Failed to get the KafkaConnector resources", error);
+
+                        KafkaConnectStatus status = new KafkaConnectStatus();
+                        if (kafkaConnect.getStatus() != null) {
+                            status.setReplicas(kafkaConnect.getStatus().getReplicas());
+                            status.setLabelSelector(kafkaConnect.getStatus().getLabelSelector());
+                        }
+                        StatusUtils.setStatusConditionAndObservedGeneration(kafkaConnect, status, error);
+
+                        return Future.failedFuture(new ReconciliationException(status, error));
+                    });
+        } else {
+            return Future.succeededFuture(new ArrayList<KafkaConnector>());
+        }
+    }
+
+    /**
      * When the KafkaConnect cluster is deleted, thi method updates all KafkaConnector resources belonging to it with
      * the error that they do not have matching KafkaConnect cluster.
      *
@@ -304,55 +339,46 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
      *
      * @param reconciliation    Reconciliation marker
      * @param connect           KafkaConnect custom resource
+     * @param connectors        List of KafkaConnector resources
      * @param scaledToZero      Indicated whether the related Connect cluster is currently scaled to 0 replicas
      *
      * @return A future, failed if any of the connectors' statuses could not be updated.
      */
-    private Future<Void> reconcileConnectors(Reconciliation reconciliation, KafkaConnect connect, boolean scaledToZero) {
+    private Future<Void> reconcileConnectors(Reconciliation reconciliation, KafkaConnect connect, List<KafkaConnector> desiredConnectors, boolean scaledToZero) {
         String connectName = connect.getMetadata().getName();
         String namespace = connect.getMetadata().getNamespace();
 
         if (scaledToZero)   {
-            return VertxUtil.toFuture(connectorOperator.listAsync(namespace, new LabelSelectorBuilder().addToMatchLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName).build()))
-                .compose(connectors -> Future.join(
-                    connectors.stream().map(connector -> Annotations.isReconciliationPausedWithAnnotation(connector)
-                            ? maybeUpdateConnectorStatus(reconciliation, connector, null, null)
-                            : maybeUpdateConnectorStatus(reconciliation, connector, null, zeroReplicas(namespace, connectName)))
-                        .collect(Collectors.toList())
-                )).mapEmpty();
+            return Future.join(
+                    desiredConnectors.stream().map(connector -> Annotations.isReconciliationPausedWithAnnotation(connector)
+                                            ? maybeUpdateConnectorStatus(reconciliation, connector, null, null)
+                                            : maybeUpdateConnectorStatus(reconciliation, connector, null, zeroReplicas(namespace, connectName)))
+                                    .collect(Collectors.toList())
+                    ).mapEmpty();
         } else {
             String host = KafkaConnectResources.qualifiedServiceName(connectName, namespace);
             KafkaConnectApi apiClient = connectClientProvider.apply(vertx);
 
-            return Future.join(
-                    Future.fromCompletionStage(apiClient.list(reconciliation, host, port)),
-                    VertxUtil.toFuture(connectorOperator.listAsync(namespace, new LabelSelectorBuilder().addToMatchLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName).build()))
-            ).compose(cf -> {
-                List<String> runningConnectorNames = cf.resultAt(0);
-                List<KafkaConnector> desiredConnectors = cf.resultAt(1);
+            return Future.fromCompletionStage(apiClient.list(reconciliation, host, port))
+                    .compose(runningConnectorNames -> {
+                        Set<String> deleteConnectorNames = new HashSet<>(runningConnectorNames);
+                        deleteConnectorNames.removeAll(desiredConnectors.stream().map(c -> c.getMetadata().getName()).collect(Collectors.toSet()));
 
-                Set<String> deleteConnectorNames = new HashSet<>(runningConnectorNames);
-                deleteConnectorNames.removeAll(desiredConnectors.stream().map(c -> c.getMetadata().getName()).collect(Collectors.toSet()));
+                        Future<Void> deletionFuture = deleteConnectors(reconciliation, host, apiClient, deleteConnectorNames);
+                        Future<Void> createOrUpdateFuture = createOrUpdateConnectors(reconciliation, host, apiClient, desiredConnectors);
 
-                Future<Void> deletionFuture = deleteConnectors(reconciliation, host, apiClient, deleteConnectorNames);
-                Future<Void> createOrUpdateFuture = createOrUpdateConnectors(reconciliation, host, apiClient, desiredConnectors);
+                        return Future.join(deletionFuture, createOrUpdateFuture).map((Void) null);
+                    }, error -> {
+                        // We failed to get the initial state => this affects all connectors, so we update the status of all of them.
+                        // Failures from reconciling the individual connectors are intentionally not handled here.
+                        Promise<Void> connectorStatuses = Promise.promise();
+                        LOGGER.warnCr(reconciliation, "Failed to get the connectors", error);
 
-                return Future.join(deletionFuture, createOrUpdateFuture).map((Void) null);
-            }, error -> {
-                // We failed to get the initial state => this affects all connectors, so we update the status of all of them.
-                // Failures from reconciling the individual connectors are intentionally not handled here.
-                Promise<Void> connectorStatuses = Promise.promise();
-                LOGGER.warnCr(reconciliation, "Failed to get the connectors", error);
+                        Future.join(desiredConnectors.stream().map(connector -> maybeUpdateConnectorStatus(reconciliation, connector, null, error)).collect(Collectors.toList()))
+                                .onComplete(ignore -> connectorStatuses.fail(error));
 
-                VertxUtil.toFuture(connectorOperator.listAsync(namespace, new LabelSelectorBuilder().addToMatchLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName).build()))
-                        .compose(connectors -> Future.join(
-                                connectors.stream().map(connector -> maybeUpdateConnectorStatus(reconciliation, connector, null, error))
-                                        .collect(Collectors.toList())
-                        ))
-                        .onComplete(ignore -> connectorStatuses.fail(error));
-
-                return connectorStatuses.future();
-            });
+                        return connectorStatuses.future();
+                    });
         }
     }
 
