@@ -16,8 +16,9 @@ import java.util.concurrent.CompletionStage;
 /**
  * Mutating Gatekeeper plugin for the {@link Kafka} operand and its {@link KafkaNodePool} resources. The entry method is
  * invoked at the start of a Kafka reconciliation and can mutate the {@code Kafka} resource and its node pools. The exit
- * methods are invoked after the reconciliation completes and can mutate the status sections of the {@code Kafka}
- * resource and its node pools.
+ * methods can mutate the status sections of the {@code Kafka} resource and its node pools. The exit method for the
+ * {@code Kafka} resource is invoked after the reconciliation completes, the exit method for the node pools when their
+ * statuses are being updated.
  * <p>
  * All methods have default no-op implementations, so a plugin only needs to override the methods it is interested in.
  */
@@ -36,7 +37,9 @@ public interface GatekeeperKafkaMutatingPlugin extends GatekeeperPlugin {
     }
 
     /**
-     * Invoked after a Kafka reconciliation completes, once for each KafkaNodePool. The default implementation returns
+     * Invoked once for each KafkaNodePool when its status is being updated. This happens during the Kafka reconciliation,
+     * before the Kafka Pods are created or rolled. It is not invoked when the reconciliation fails before the status of the
+     * KafkaNodePool is updated. The default implementation returns
      * the status unchanged.
      *
      * @param context                   Context for the exit phase of the mutating Kafka plugin

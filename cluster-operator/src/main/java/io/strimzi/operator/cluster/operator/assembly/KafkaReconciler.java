@@ -33,6 +33,7 @@ import io.strimzi.api.kafka.model.podset.StrimziPodSet;
 import io.strimzi.api.kafka.model.podset.StrimziPodSetBuilder;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
+import io.strimzi.operator.cluster.gatekeeper.GatekeeperKafkaReconciliationUtils;
 import io.strimzi.operator.cluster.model.CertSecretUtils;
 import io.strimzi.operator.cluster.model.ImagePullPolicy;
 import io.strimzi.operator.cluster.model.KafkaCluster;
@@ -129,6 +130,7 @@ public class KafkaReconciler {
 
     // Objects used during the reconciliation
     /* test */ final Reconciliation reconciliation;
+    private final Kafka kafkaCr;
     private final KafkaCluster kafka;
     private final List<KafkaNodePool> kafkaNodePoolCrs;
     private final Ca clusterCa;
@@ -202,6 +204,7 @@ public class KafkaReconciler {
         this.reconciliation = reconciliation;
         this.vertx = vertx;
         this.operationTimeoutMs = config.getOperationTimeoutMs();
+        this.kafkaCr = kafkaCr;
         this.kafkaNodePoolCrs = nodePools;
         this.kafka = kafka;
 
@@ -1225,46 +1228,52 @@ public class KafkaReconciler {
 
     /**
      * Updates the statuses of the used KafkaNodePools with the used node IDs. Also prepares the list of used node pools
-     * for the Kafka CR status (but the Kafka status is not updated in this method).
+     * for the Kafka CR status (but the Kafka status is not updated in this method). The new statuses pass through the exit
+     * phase of the Gatekeeper plugins before they are compared with the current statuses and updated.
      *
      * @param kafkaStatus   The status of the Kafka CR to add the list of node pools belonging to it
      *
      * @return  Future which completes when the statuses are set
      */
     protected Future<Void> updateNodePoolStatuses(KafkaStatus kafkaStatus) {
-        List<KafkaNodePool> updatedNodePools = new ArrayList<>();
         List<UsedNodePoolStatus> statusesForKafka = new ArrayList<>();
         Map<String, KafkaNodePoolStatus> statuses = kafka.nodePoolStatuses();
+        List<Future<Void>> statusUpdateFutures = new ArrayList<>();
 
         for (KafkaNodePool nodePool : kafkaNodePoolCrs) {
             statusesForKafka.add(new UsedNodePoolStatusBuilder().withName(nodePool.getMetadata().getName()).build());
 
-            KafkaNodePool updatedNodePool = new KafkaNodePoolBuilder(nodePool)
-                    .withStatus(
-                            new KafkaNodePoolStatusBuilder(statuses.get(nodePool.getMetadata().getName()))
-                                    .withObservedGeneration(nodePool.getMetadata().getGeneration())
-                                    .build())
+            KafkaNodePoolStatus newStatus = new KafkaNodePoolStatusBuilder(statuses.get(nodePool.getMetadata().getName()))
+                    .withObservedGeneration(nodePool.getMetadata().getGeneration())
                     .build();
 
-            StatusDiff diff = new StatusDiff(reconciliation, nodePool.getStatus(), updatedNodePool.getStatus());
-
-            if (!diff.isEmpty()) {
-                // Status changed => we will update it
-                updatedNodePools.add(updatedNodePool);
-            }
+            statusUpdateFutures.add(GatekeeperKafkaReconciliationUtils.kafkaNodePoolExit(reconciliation, kafkaCr, nodePool, newStatus)
+                    .compose(status -> maybeUpdateNodePoolStatus(nodePool, status)));
         }
 
         // Sets the list of used Node Pools in the Kafka CR status
         kafkaStatus.setKafkaNodePools(statusesForKafka.stream().sorted(Comparator.comparing(UsedNodePoolStatus::getName)).toList());
 
-        List<Future<KafkaNodePool>> statusUpdateFutures = new ArrayList<>();
-
-        for (KafkaNodePool updatedNodePool : updatedNodePools) {
-            statusUpdateFutures.add(VertxUtil.toFuture(kafkaNodePoolOperator.updateStatusAsync(reconciliation, updatedNodePool)));
-        }
-
         // Return future
         return Future.join(statusUpdateFutures)
                 .mapEmpty();
+    }
+
+    /**
+     * Updates the status of a KafkaNodePool if it changed
+     *
+     * @param nodePool      The KafkaNodePool resource with the current status
+     * @param newStatus     The new status
+     *
+     * @return  Future which completes when the status is updated or when no update is needed
+     */
+    private Future<Void> maybeUpdateNodePoolStatus(KafkaNodePool nodePool, KafkaNodePoolStatus newStatus) {
+        if (new StatusDiff(reconciliation, nodePool.getStatus(), newStatus).isEmpty()) {
+            return Future.succeededFuture();
+        } else {
+            // Status changed => we will update it
+            KafkaNodePool updatedNodePool = new KafkaNodePoolBuilder(nodePool).withStatus(newStatus).build();
+            return VertxUtil.toFuture(kafkaNodePoolOperator.updateStatusAsync(reconciliation, updatedNodePool)).mapEmpty();
+        }
     }
 }

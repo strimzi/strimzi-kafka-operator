@@ -96,7 +96,7 @@ public class GatekeeperReconciliationUtils {
      * Runs the exit phase and, if it fails, logs the failure and falls back to the status computed before the exit
      * phase. The returned Future therefore always succeeds.
      */
-    private static <T, S extends Status> Future<S> runExit(
+    static <T, S extends Status> Future<S> runExit(
             Reconciliation reconciliation,
             T resource,
             S status,

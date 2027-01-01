@@ -113,6 +113,7 @@ public class DebugGatekeeperPlugin implements
     @Override
     public CompletionStage<Void> kafkaEntry(GatekeeperKafkaEntryContext context, Kafka kafka, List<KafkaNodePool> kafkaNodePools) {
         logEntry(kafka);
+        kafkaNodePools.forEach(this::logEntry);
         return CompletableFuture.completedFuture(null);
     }
 

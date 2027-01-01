@@ -25,6 +25,9 @@ import io.strimzi.api.kafka.model.podset.StrimziPodSet;
 import io.strimzi.certs.CertIssuer;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
 import io.strimzi.operator.cluster.PlatformFeaturesAvailability;
+import io.strimzi.operator.cluster.gatekeeper.ClusterOperatorGatekeeperPluginInvoker;
+import io.strimzi.operator.cluster.gatekeeper.GatekeeperKafkaReconciliationUtils;
+import io.strimzi.operator.cluster.gatekeeper.impl.GatekeeperKafkaDeletionContextImpl;
 import io.strimzi.operator.cluster.model.KafkaCluster;
 import io.strimzi.operator.cluster.model.KafkaVersionChange;
 import io.strimzi.operator.cluster.model.ModelUtils;
@@ -160,13 +163,32 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
                     LOGGER.errorCr(reconciliation, "Failed to get the KafkaNodePool resources", error);
                     return Future.failedFuture(reconciliationFailed(kafkaAssembly, new KafkaStatus(), error));
                 })
-                .compose(nodePools -> {
-                    ReconciliationState reconcileState = createReconciliationState(reconciliation, kafkaAssembly, nodePools);
+                .compose(nodePools -> GatekeeperKafkaReconciliationUtils.createOrUpdateWrapper(
+                        reconciliation,
+                        kafkaAssembly,
+                        nodePools,
+                        (kafka, pools) -> createOrUpdateKafka(reconciliation, kafka, pools),
+                        error -> reconciliationFailed(kafkaAssembly, new KafkaStatus(), error)
+                ));
+    }
 
-                    return reconcile(reconcileState)
-                            .map(i -> reconciliationSucceeded(kafkaAssembly, reconcileState.kafkaStatus))
-                            .recover(error -> Future.failedFuture(reconciliationFailed(kafkaAssembly, reconcileState.kafkaStatus, error)));
-                });
+    /**
+     * Creates or updates the Kafka cluster. It is called with the custom resources that already passed through the entry
+     * phase of the Gatekeeper plugins. The resources might have been modified by the plugins, so apart from their status,
+     * they should never be written back to the Kubernetes API.
+     *
+     * @param reconciliation    Reconciliation marker
+     * @param kafkaAssembly     The Kafka resource returned by the Gatekeeper plugins
+     * @param nodePools         The KafkaNodePool resources returned by the Gatekeeper plugins
+     *
+     * @return  Future which completes with the new status of the Kafka resource
+     */
+    private Future<KafkaStatus> createOrUpdateKafka(Reconciliation reconciliation, Kafka kafkaAssembly, List<KafkaNodePool> nodePools) {
+        ReconciliationState reconcileState = createReconciliationState(reconciliation, kafkaAssembly, nodePools);
+
+        return reconcile(reconcileState)
+                .map(i -> reconciliationSucceeded(kafkaAssembly, reconcileState.kafkaStatus))
+                .recover(error -> Future.failedFuture(reconciliationFailed(kafkaAssembly, reconcileState.kafkaStatus, error)));
     }
 
     /**
@@ -794,7 +816,9 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
      */
     @Override
     protected Future<Boolean> delete(Reconciliation reconciliation) {
-        return VertxUtil.toFuture(ReconcilerUtils.withIgnoreRbacError(reconciliation, clusterRoleBindingOperations.reconcile(reconciliation, KafkaResources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()), null), null))
+        return Future.join(
+                        VertxUtil.toFuture(ReconcilerUtils.withIgnoreRbacError(reconciliation, clusterRoleBindingOperations.reconcile(reconciliation, KafkaResources.initContainerClusterRoleBindingName(reconciliation.name(), reconciliation.namespace()), null), null)),
+                        VertxUtil.toFuture(ClusterOperatorGatekeeperPluginInvoker.kafkaDeletion(new GatekeeperKafkaDeletionContextImpl(), reconciliation.namespace(), reconciliation.name())))
                 .map(Boolean.FALSE); // Return FALSE since other resources are still deleted by garbage collection
     }
 
