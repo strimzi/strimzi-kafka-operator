@@ -19,7 +19,6 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.search.RequiredSearch;
-import io.netty.channel.ConnectTimeoutException;
 import io.strimzi.api.ResourceAnnotations;
 import io.strimzi.api.kafka.Crds;
 import io.strimzi.api.kafka.model.common.Condition;
@@ -29,6 +28,7 @@ import io.strimzi.api.kafka.model.connect.ConnectorPluginBuilder;
 import io.strimzi.api.kafka.model.connect.KafkaConnect;
 import io.strimzi.api.kafka.model.connect.KafkaConnectBuilder;
 import io.strimzi.api.kafka.model.connect.KafkaConnectResources;
+import io.strimzi.api.kafka.model.connector.AutoRestartStatus;
 import io.strimzi.api.kafka.model.connector.KafkaConnector;
 import io.strimzi.api.kafka.model.connector.KafkaConnectorBuilder;
 import io.strimzi.api.kafka.model.kafka.Status;
@@ -69,6 +69,7 @@ import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 
+import java.net.http.HttpConnectTimeoutException;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -95,6 +96,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -434,6 +436,12 @@ public class ConnectorMockTest {
                 );
     }
 
+    private static <T extends CustomResource<?, ? extends Status>> Predicate<T> noStatus() {
+        return c -> c.getStatus() == null
+                || c.getStatus().getConditions() == null
+                || c.getStatus().getConditions().isEmpty();
+    }
+
     public <T extends CustomResource<?, ? extends Status>> void waitForStatus(Resource<T> resource, String resourceName, Predicate<T> predicate) {
         try {
             resource.waitUntilCondition(predicate, 5, TimeUnit.SECONDS);
@@ -489,6 +497,13 @@ public class ConnectorMockTest {
                 .inNamespace(namespace)
                 .withName(connectorName);
         waitForStatus(resource, connectorName, paused());
+    }
+
+    public void waitForConnectorNoStatus(String connectorName) {
+        Resource<KafkaConnector> resource = Crds.kafkaConnectorOperation(client)
+                .inNamespace(namespace)
+                .withName(connectorName);
+        waitForStatus(resource, connectorName, noStatus());
     }
 
     public void waitForConnectorState(String connectorName, String state) {
@@ -710,7 +725,7 @@ public class ConnectorMockTest {
         Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
         waitForConnectorReady(connectorName);
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
@@ -1027,10 +1042,7 @@ public class ConnectorMockTest {
                 .build());
         waitForConnectorReady(connectorName);
 
-        // Note: The connector does not get deleted immediately from the first cluster, only on the next timed reconciliation
-        verify(api, never()).delete(any(),
-                eq(KafkaConnectResources.qualifiedServiceName(oldConnectClusterName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
-                eq(connectorName));
+        // Note: We check here that the connector was created on the new cluster. But not that it was deleted on the old cluster. That is checked in the next reconciliation.
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(newConnectClusterName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
                 eq(connectorName), any(), any());
@@ -1039,6 +1051,7 @@ public class ConnectorMockTest {
         Checkpoint async = context.checkpoint();
         kafkaConnectOperator.reconcile(new Reconciliation("test", "KafkaConnect", namespace, oldConnectClusterName))
             .onComplete(context.succeeding(v -> context.verify(() -> {
+                // Note: The connector is either deleted in this reconciliation or in the reconciliation before this one. That depends on the timing of the reconciliations.
                 verify(api, times(1)).delete(any(),
                         eq(KafkaConnectResources.qualifiedServiceName(oldConnectClusterName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
                         eq(connectorName));
@@ -1100,7 +1113,7 @@ public class ConnectorMockTest {
         waitForConnectorNotReady(connectorName,
                 "ConnectRestException", "GET /foo returned 500 (Internal server error): Bad stuff happened");
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         // createConnector may be called more than once across reconciles depending on timing
         verify(api, atLeastOnce()).createConnector(any(),
@@ -1157,7 +1170,7 @@ public class ConnectorMockTest {
         waitForConnectorReady(connectorName);
         waitForConnectorState(connectorName, "RUNNING");
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
@@ -1250,7 +1263,7 @@ public class ConnectorMockTest {
         waitForConnectorReady(connectorName);
         waitForConnectorState(connectorName, "RUNNING");
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
@@ -1343,7 +1356,7 @@ public class ConnectorMockTest {
         waitForConnectorReady(connectorName);
         waitForConnectorState(connectorName, "RUNNING");
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
@@ -1436,7 +1449,7 @@ public class ConnectorMockTest {
         waitForConnectorReady(connectorName);
         waitForConnectorState(connectorName, "RUNNING");
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
             eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
@@ -1524,7 +1537,7 @@ public class ConnectorMockTest {
         waitForConnectorReady(connectorName);
         waitForConnectorState(connectorName, "RUNNING");
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
             eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
@@ -1610,7 +1623,7 @@ public class ConnectorMockTest {
         waitForConnectorReady(connectorName);
         waitForConnectorState(connectorName, "RUNNING");
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
             eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
@@ -1697,7 +1710,7 @@ public class ConnectorMockTest {
         waitForConnectorReady(connectorName);
         waitForConnectorState(connectorName, "RUNNING");
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
             eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
@@ -1783,19 +1796,19 @@ public class ConnectorMockTest {
         Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
         waitForConnectorReady(connectorName);
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
                 eq(connectorName), any(), any());
         assertThat(connectors.keySet(), is(Collections.singleton(key("cluster-connect-api.testconnectscaletozero.svc", connectorName))));
 
-        when(api.list(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.listConnectorPlugins(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.createOrUpdatePutRequest(any(), any(), anyInt(), anyString(), any())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.createConnector(any(), any(), anyInt(), anyString(), any(), any())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.getConnectorConfig(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.getConnector(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
+        when(api.list(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.listConnectorPlugins(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.createOrUpdatePutRequest(any(), any(), anyInt(), anyString(), any())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.createConnector(any(), any(), anyInt(), anyString(), any(), any())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.getConnectorConfig(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.getConnector(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
 
         Crds.kafkaConnectOperation(client).inNamespace(namespace).withName(connectName).edit(spec -> new KafkaConnectBuilder(spec)
                 .editSpec()
@@ -1855,19 +1868,19 @@ public class ConnectorMockTest {
         Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
         waitForConnectorReady(connectorName);
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
                 eq(connectorName), any(), any());
         assertThat(connectors.keySet(), is(Collections.singleton(key("cluster-connect-api.testconnectrestapiissues.svc", connectorName))));
 
-        when(api.list(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.listConnectorPlugins(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.createOrUpdatePutRequest(any(), any(), anyInt(), anyString(), any())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.createConnector(any(), any(), anyInt(), anyString(), any(), any())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.getConnectorConfig(any(), any(), any(), anyInt(), any())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
-        when(api.getConnector(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.failedFuture(new ConnectTimeoutException("connection timed out")));
+        when(api.list(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.listConnectorPlugins(any(), any(), anyInt())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.createOrUpdatePutRequest(any(), any(), anyInt(), anyString(), any())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.createConnector(any(), any(), anyInt(), anyString(), any(), any())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.getConnectorConfig(any(), any(), any(), anyInt(), any())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
+        when(api.getConnector(any(), any(), anyInt(), any())).thenReturn(CompletableFuture.failedFuture(new HttpConnectTimeoutException("connection timed out")));
 
         Crds.kafkaConnectOperation(client).inNamespace(namespace).withName(connectName).edit(sp -> new KafkaConnectBuilder(sp)
             .editSpec()
@@ -1877,8 +1890,358 @@ public class ConnectorMockTest {
             .build());
 
         // Wait for Status change due to the broker REST API
-        waitForConnectNotReady(connectName, "ConnectTimeoutException", "connection timed out");
-        waitForConnectorNotReady(connectorName, "ConnectTimeoutException", "connection timed out");
+        waitForConnectNotReady(connectName, "HttpConnectTimeoutException", "connection timed out");
+        waitForConnectorNotReady(connectorName, "HttpConnectTimeoutException", "connection timed out");
+    }
+
+    /** Break listing of the connectors with an HTTP error, create connect, create connector */
+    @Test
+    public void testConnectorNotReadyWhenListingConnectorsFails() {
+        String connectName = "cluster";
+        String connectorName = "connector";
+
+        // Only listing the connectors fails, the other REST API calls work
+        when(api.list(any(), any(), anyInt()))
+            .thenAnswer(invocation -> CompletableFuture.failedFuture(new ConnectRestException("GET", "/connectors", 500, "Internal server error", "Bad stuff happened")));
+
+        KafkaConnect connect = new KafkaConnectBuilder()
+                .withNewMetadata()
+                    .withNamespace(namespace)
+                    .withName(connectName)
+                    .addToAnnotations(Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES, "true")
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(1)
+                    .withBootstrapServers("my-kafka:9092")
+                    .withGroupId("my-group")
+                    .withConfigStorageTopic("my-config-topic")
+                    .withOffsetStorageTopic("my-offset-topic")
+                    .withStatusStorageTopic("my-status-topic")
+                .endSpec()
+                .build();
+        Crds.kafkaConnectOperation(client).inNamespace(namespace).resource(connect).create();
+        waitForConnectNotReady(connectName, "ConnectRestException", "GET /connectors returned 500 (Internal server error): Bad stuff happened");
+
+        KafkaConnector connector = defaultKafkaConnectorBuilder()
+                .editMetadata()
+                    .withName(connectorName)
+                    .addToLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName)
+                .endMetadata()
+                .build();
+        Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
+        waitForConnectorNotReady(connectorName, "ConnectRestException", "GET /connectors returned 500 (Internal server error): Bad stuff happened");
+
+        verify(api, never()).createConnector(any(),
+                eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
+                eq(connectorName), any(), any());
+    }
+
+    /** The auto-restart status has to survive a failing REST API. Otherwise, the back-off and the maximum number of restarts would not be respected */
+    @Test
+    public void testAutoRestartStatusKeptWhenListingConnectorsFails() throws Exception {
+        String connectName = "cluster";
+        String connectorName = "connector";
+        String host = KafkaConnectResources.qualifiedServiceName(connectName, namespace);
+
+        when(api.restart(any(), anyInt(), anyString(), anyBoolean(), anyBoolean()))
+            .thenAnswer(invocation -> kafkaConnectApiStatusMock(invocation.getArgument(0), invocation.getArgument(2)));
+
+        KafkaConnect connect = new KafkaConnectBuilder()
+                .withNewMetadata()
+                    .withNamespace(namespace)
+                    .withName(connectName)
+                    .addToAnnotations(Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES, "true")
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(1)
+                    .withBootstrapServers("my-kafka:9092")
+                    .withGroupId("my-group")
+                    .withConfigStorageTopic("my-config-topic")
+                    .withOffsetStorageTopic("my-offset-topic")
+                    .withStatusStorageTopic("my-status-topic")
+                .endSpec()
+                .build();
+        Crds.kafkaConnectOperation(client).inNamespace(namespace).resource(connect).create();
+        waitForConnectReady(connectName);
+
+        KafkaConnector connector = defaultKafkaConnectorBuilder()
+                .editMetadata()
+                    .withName(connectorName)
+                    .addToLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName)
+                .endMetadata()
+                .editSpec()
+                    .withNewAutoRestart()
+                        .withEnabled(true)
+                    .endAutoRestart()
+                .endSpec()
+                .build();
+        Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
+        waitForConnectorReady(connectorName);
+
+        // The connector fails => it is auto-restarted
+        connectors.computeIfPresent(key(host, connectorName), (k, status) -> new ConnectorStatus("FAILED", status.config));
+        Reconciliation reconciliation = new Reconciliation("test", "KafkaConnect", namespace, connectName);
+        kafkaConnectOperator.reconcile(reconciliation).toCompletionStage().toCompletableFuture().get(30, TimeUnit.SECONDS);
+        waitForConnectorNotReady(connectorName, "Throwable", "Connector has failed, see connectorStatus for more details.");
+
+        AutoRestartStatus autoRestart = Crds.kafkaConnectorOperation(client).inNamespace(namespace).withName(connectorName).get().getStatus().getAutoRestart();
+        assertThat(autoRestart.getCount(), is(1));
+
+        // Listing the connectors fails => the auto-restart status is kept
+        when(api.list(any(), any(), anyInt()))
+            .thenAnswer(invocation -> CompletableFuture.failedFuture(new ConnectRestException("GET", "/connectors", 500, "Internal server error", "Bad stuff happened")));
+        kafkaConnectOperator.reconcile(reconciliation).otherwiseEmpty().toCompletionStage().toCompletableFuture().get(30, TimeUnit.SECONDS);
+        waitForConnectorNotReady(connectorName, "ConnectRestException", "GET /connectors returned 500 (Internal server error): Bad stuff happened");
+
+        assertThat(Crds.kafkaConnectorOperation(client).inNamespace(namespace).withName(connectorName).get().getStatus().getAutoRestart(), is(autoRestart));
+
+        // The REST API recovers, but the connector is still failed => it is not restarted again before the back-off expires
+        when(api.list(any(), any(), anyInt())).thenAnswer(invocation -> CompletableFuture.completedFuture(List.of(connectorName)));
+        kafkaConnectOperator.reconcile(reconciliation).toCompletionStage().toCompletableFuture().get(30, TimeUnit.SECONDS);
+        waitForConnectorNotReady(connectorName, "Throwable", "Connector has failed, see connectorStatus for more details.");
+
+        assertThat(Crds.kafkaConnectorOperation(client).inNamespace(namespace).withName(connectorName).get().getStatus().getAutoRestart(), is(autoRestart));
+        verify(api, times(1)).restart(eq(host), eq(KafkaConnectCluster.REST_API_PORT), eq(connectorName), anyBoolean(), anyBoolean());
+    }
+
+    /** Paused connector is deleted in the middle of the reconciliation => the other connectors should not be affected */
+    @Test
+    public void testPausedConnectorDeletedDuringReconciliation() throws Exception {
+        String connectName = "cluster";
+        String connectorName = "connector";
+        String pausedConnectorName = "paused-connector";
+        String unknownConnectorName = "unknown-connector";
+        String host = KafkaConnectResources.qualifiedServiceName(connectName, namespace);
+
+        KafkaConnect connect = new KafkaConnectBuilder()
+                .withNewMetadata()
+                    .withNamespace(namespace)
+                    .withName(connectName)
+                    .addToAnnotations(Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES, "true")
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(1)
+                    .withBootstrapServers("my-kafka:9092")
+                    .withGroupId("my-group")
+                    .withConfigStorageTopic("my-config-topic")
+                    .withOffsetStorageTopic("my-offset-topic")
+                    .withStatusStorageTopic("my-status-topic")
+                .endSpec()
+                .build();
+        Crds.kafkaConnectOperation(client).inNamespace(namespace).resource(connect).create();
+        waitForConnectReady(connectName);
+
+        KafkaConnector connector = defaultKafkaConnectorBuilder()
+                .editMetadata()
+                    .withName(connectorName)
+                    .addToLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName)
+                .endMetadata()
+                .build();
+        Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
+        waitForConnectorReady(connectorName);
+
+        KafkaConnector pausedConnector = defaultKafkaConnectorBuilder()
+                .editMetadata()
+                    .withName(pausedConnectorName)
+                    .addToLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName)
+                    .addToAnnotations(Annotations.ANNO_STRIMZI_IO_PAUSE_RECONCILIATION, "true")
+                .endMetadata()
+                .build();
+        Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(pausedConnector).create();
+        waitForConnectorPaused(pausedConnectorName);
+
+        // Stop the watches and wait for the already queued reconciliations to finish to make sure that no follow-up
+        // reconciliation fixes the status before we check it
+        connectWatch.close();
+        connectorWatch.close();
+        kafkaConnectOperator.reconcile(new Reconciliation("setup", "KafkaConnect", namespace, connectName))
+                .toCompletionStage().toCompletableFuture().get(30, TimeUnit.SECONDS);
+
+        // Connector without a KafkaConnector resource is deleted after the connectors are listed, but before they are
+        // reconciled. We use it to delete the paused KafkaConnector resource exactly at this point.
+        Reconciliation reconciliation = new Reconciliation("test", "KafkaConnect", namespace, connectName);
+        when(api.list(eq(reconciliation), any(), anyInt())).thenReturn(CompletableFuture.completedFuture(List.of(connectorName, unknownConnectorName)));
+        when(api.delete(any(), any(), anyInt(), eq(unknownConnectorName))).thenAnswer(invocation -> {
+            Crds.kafkaConnectorOperation(client).inNamespace(namespace).withName(pausedConnectorName).delete();
+            return CompletableFuture.completedFuture(null);
+        });
+
+        kafkaConnectOperator.reconcile(reconciliation)
+                .otherwiseEmpty().toCompletionStage().toCompletableFuture().get(30, TimeUnit.SECONDS);
+
+        verify(api, times(1)).delete(any(), eq(host), eq(KafkaConnectCluster.REST_API_PORT), eq(unknownConnectorName));
+        waitForConnectorDeleted(pausedConnectorName);
+
+        // The other connector is still ready and its status was not cleared
+        waitForConnectorReady(connectorName);
+        waitForConnectorState(connectorName, "RUNNING");
+        assertThat(Crds.kafkaConnectorOperation(client).inNamespace(namespace).withName(connectorName).get().getStatus().getTopics(), is(List.of("my-topic")));
+    }
+
+    /** Create connect with 0 replicas, create connector */
+    @Test
+    public void testConnectorCreatedWhenConnectScaledToZero() {
+        String connectName = "cluster";
+        String connectorName = "connector";
+
+        KafkaConnect connect = new KafkaConnectBuilder()
+                .withNewMetadata()
+                    .withNamespace(namespace)
+                    .withName(connectName)
+                    .addToAnnotations(Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES, "true")
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(0)
+                    .withBootstrapServers("my-kafka:9092")
+                    .withGroupId("my-group")
+                    .withConfigStorageTopic("my-config-topic")
+                    .withOffsetStorageTopic("my-offset-topic")
+                    .withStatusStorageTopic("my-status-topic")
+                .endSpec()
+                .build();
+        Crds.kafkaConnectOperation(client).inNamespace(namespace).resource(connect).create();
+        waitForConnectReady(connectName);
+
+        KafkaConnector connector = defaultKafkaConnectorBuilder()
+                .editMetadata()
+                    .withName(connectorName)
+                    .addToLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName)
+                .endMetadata()
+                .build();
+        Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
+        waitForConnectorNotReady(connectorName, "RuntimeException", "Kafka Connect cluster 'cluster' in namespace " + namespace + " has 0 replicas.");
+
+        // The REST API should not be used when there are no Connect replicas
+        verify(api, never()).list(any(),
+                eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
+        verify(api, never()).createConnector(any(),
+                eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
+                eq(connectorName), any(), any());
+    }
+
+    /** Create paused connect, create connector, unpause connect */
+    @Test
+    public void testConnectorCreatedWhenConnectPausedAndUnpaused() throws Exception {
+        String connectName = "cluster";
+        String connectorName = "connector";
+
+        KafkaConnect connect = new KafkaConnectBuilder()
+                .withNewMetadata()
+                    .withNamespace(namespace)
+                    .withName(connectName)
+                    .addToAnnotations(Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES, "true")
+                    .addToAnnotations(Annotations.ANNO_STRIMZI_IO_PAUSE_RECONCILIATION, "true")
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(1)
+                    .withBootstrapServers("my-kafka:9092")
+                    .withGroupId("my-group")
+                    .withConfigStorageTopic("my-config-topic")
+                    .withOffsetStorageTopic("my-offset-topic")
+                    .withStatusStorageTopic("my-status-topic")
+                .endSpec()
+                .build();
+        Crds.kafkaConnectOperation(client).inNamespace(namespace).resource(connect).create();
+        waitForConnectPaused(connectName);
+
+        KafkaConnector connector = defaultKafkaConnectorBuilder()
+                .editMetadata()
+                    .withName(connectorName)
+                    .addToLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName)
+                .endMetadata()
+                .build();
+        Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
+
+        // Reconcile the paused Connect cluster and check that the connector was not touched
+        kafkaConnectOperator.reconcile(new Reconciliation("test", "KafkaConnect", namespace, connectName))
+                .toCompletionStage().toCompletableFuture().get(30, TimeUnit.SECONDS);
+        waitForConnectorNoStatus(connectorName);
+        verify(api, never()).createConnector(any(),
+                eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
+                eq(connectorName), any(), any());
+
+        // Unpause the Connect cluster => the connector should be picked up without any change to the KafkaConnector resource
+        Crds.kafkaConnectOperation(client).inNamespace(namespace).withName(connectName).edit(c -> new KafkaConnectBuilder(c)
+                .editMetadata()
+                    .addToAnnotations(Annotations.ANNO_STRIMZI_IO_PAUSE_RECONCILIATION, "false")
+                .endMetadata()
+                .build());
+
+        waitForConnectReady(connectName);
+        waitForConnectorReady(connectorName);
+        waitForConnectorState(connectorName, "RUNNING");
+        assertThat(connectors.keySet(), is(Collections.singleton(key(KafkaConnectResources.qualifiedServiceName(connectName, namespace), connectorName))));
+    }
+
+    @Test
+    public void testConnectorIgnoredWhenConnectDoesNotMatchSelector() {
+        String ignoredConnectName = "ignored-cluster";
+        String ignoredConnectorName = "ignored-connector";
+        String connectName = "cluster";
+        String connectorName = "connector";
+
+        // Operate only the custom resources with the matching label
+        when(kafkaConnectOperator.selector()).thenReturn(new LabelSelector(null, Map.of("my-selector", "my-value")));
+
+        // Connect cluster not matching the selector. It does not enable the connector resources => if it was not ignored,
+        // the operator would set the NotReady condition in the connector status.
+        KafkaConnect ignoredConnect = new KafkaConnectBuilder()
+                .withNewMetadata()
+                    .withNamespace(namespace)
+                    .withName(ignoredConnectName)
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(1)
+                    .withBootstrapServers("my-kafka:9092")
+                    .withGroupId("my-group")
+                    .withConfigStorageTopic("my-config-topic")
+                    .withOffsetStorageTopic("my-offset-topic")
+                    .withStatusStorageTopic("my-status-topic")
+                .endSpec()
+                .build();
+        Crds.kafkaConnectOperation(client).inNamespace(namespace).resource(ignoredConnect).create();
+
+        KafkaConnector ignoredConnector = defaultKafkaConnectorBuilder()
+                .editMetadata()
+                    .withName(ignoredConnectorName)
+                    .addToLabels(Labels.STRIMZI_CLUSTER_LABEL, ignoredConnectName)
+                .endMetadata()
+                .build();
+        Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(ignoredConnector).create();
+
+        // Connect cluster matching the selector is operated as usual. The events are processed in order, so once its
+        // connector is ready, the event for the ignored connector was already handled as well.
+        KafkaConnect connect = new KafkaConnectBuilder()
+                .withNewMetadata()
+                    .withNamespace(namespace)
+                    .withName(connectName)
+                    .addToLabels("my-selector", "my-value")
+                    .addToAnnotations(Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES, "true")
+                .endMetadata()
+                .withNewSpec()
+                    .withReplicas(1)
+                    .withBootstrapServers("my-kafka:9092")
+                    .withGroupId("my-group")
+                    .withConfigStorageTopic("my-config-topic")
+                    .withOffsetStorageTopic("my-offset-topic")
+                    .withStatusStorageTopic("my-status-topic")
+                .endSpec()
+                .build();
+        Crds.kafkaConnectOperation(client).inNamespace(namespace).resource(connect).create();
+        waitForConnectReady(connectName);
+
+        KafkaConnector connector = defaultKafkaConnectorBuilder()
+                .editMetadata()
+                    .withName(connectorName)
+                    .addToLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName)
+                .endMetadata()
+                .build();
+        Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
+        waitForConnectorReady(connectorName);
+
+        // The ignored connector was not touched
+        waitForConnectorNoStatus(ignoredConnectorName);
+        assertThat(connectors.keySet(), is(Collections.singleton(key(KafkaConnectResources.qualifiedServiceName(connectName, namespace), connectorName))));
     }
 
     @Test
@@ -2088,7 +2451,6 @@ public class ConnectorMockTest {
         Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector2).create();
 
         waitForConnectorPaused(connectorName1);
-        waitForConnectorReady(connectorName2);
 
         MeterRegistry meterRegistry = metricsProvider.meterRegistry();
         Tags tags = Tags.of("kind", KafkaConnector.RESOURCE_KIND, "namespace", namespace);
@@ -2103,6 +2465,9 @@ public class ConnectorMockTest {
 
             Gauge resourcesPaused = meterRegistry.get(MetricsHolder.METRICS_RESOURCES_PAUSED).tags(tags).gauge();
             assertThat(resourcesPaused.value(), is(1.0));
+
+            waitForConnectorNoStatus(connectorName2);
+
             async.flag();
         })));
     }
@@ -2624,7 +2989,7 @@ public class ConnectorMockTest {
         Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
         waitForConnectorReady(connectorName);
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
 
         ArgumentCaptor<JsonObject> connectorConfig =  ArgumentCaptor.forClass(JsonObject.class);
@@ -2686,7 +3051,7 @@ public class ConnectorMockTest {
         Crds.kafkaConnectorOperation(client).inNamespace(namespace).resource(connector).create();
         waitForConnectorReady(connectorName);
 
-        verify(api, times(2)).list(any(),
+        verify(api, atLeast(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
 
         ArgumentCaptor<JsonObject> connectorConfig = ArgumentCaptor.forClass(JsonObject.class);

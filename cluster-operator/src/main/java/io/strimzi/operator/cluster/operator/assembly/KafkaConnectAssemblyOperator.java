@@ -13,7 +13,6 @@ import io.fabric8.kubernetes.client.CustomResource;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.Watcher;
 import io.micrometer.core.instrument.Timer;
-import io.netty.channel.ConnectTimeoutException;
 import io.strimzi.api.kafka.model.common.Condition;
 import io.strimzi.api.kafka.model.connect.KafkaConnect;
 import io.strimzi.api.kafka.model.connect.KafkaConnectList;
@@ -192,8 +191,10 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
                 .compose(i -> VertxUtil.toFuture(ReconcilerUtils.reconcileJmxSecret(reconciliation, secretOperations, connect)))
                 .compose(i -> connectPodDisruptionBudget(reconciliation, namespace, connect))
                 .compose(i -> reconcilePodSet(reconciliation, connect, podAnnotations, controllerAnnotations, image.get()))
-                .compose(i -> useConnectorResources && !hasZeroReplicas ? reconcileAvailableConnectorPlugins(reconciliation, KafkaConnectResources.qualifiedServiceName(reconciliation.name(), namespace), kafkaConnectStatus) : Future.succeededFuture())
-                .compose(i -> useConnectorResources ? reconcileConnectors(reconciliation, kafkaConnect, hasZeroReplicas) : Future.succeededFuture())
+                .compose(i -> Future.join(
+                        useConnectorResources && !hasZeroReplicas ? reconcileAvailableConnectorPlugins(reconciliation, KafkaConnectResources.qualifiedServiceName(reconciliation.name(), namespace), kafkaConnectStatus) : Future.succeededFuture(),
+                        useConnectorResources ? reconcileConnectors(reconciliation, kafkaConnect, hasZeroReplicas) : Future.succeededFuture()
+                ))
                 .onComplete(reconciliationResult -> {
                     StatusUtils.setStatusConditionAndObservedGeneration(kafkaConnect, kafkaConnectStatus, reconciliationResult.cause());
 
@@ -337,22 +338,20 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
                 Future<Void> createOrUpdateFuture = createOrUpdateConnectors(reconciliation, host, apiClient, desiredConnectors);
 
                 return Future.join(deletionFuture, createOrUpdateFuture).map((Void) null);
-            }).recover(error -> {
-                if (Util.maybeUnwrapCompletionException(error) instanceof ConnectTimeoutException) {
-                    Promise<Void> connectorStatuses = Promise.promise();
-                    LOGGER.warnCr(reconciliation, "Failed to connect to the REST API => trying to update the connector status");
+            }, error -> {
+                // We failed to get the initial state => this affects all connectors, so we update the status of all of them.
+                // Failures from reconciling the individual connectors are intentionally not handled here.
+                Promise<Void> connectorStatuses = Promise.promise();
+                LOGGER.warnCr(reconciliation, "Failed to get the connectors", error);
 
-                    VertxUtil.toFuture(connectorOperator.listAsync(namespace, new LabelSelectorBuilder().addToMatchLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName).build()))
-                            .compose(connectors -> Future.join(
-                                    connectors.stream().map(connector -> maybeUpdateConnectorStatus(reconciliation, connector, null, error))
-                                            .collect(Collectors.toList())
-                            ))
-                            .onComplete(ignore -> connectorStatuses.fail(error));
+                VertxUtil.toFuture(connectorOperator.listAsync(namespace, new LabelSelectorBuilder().addToMatchLabels(Labels.STRIMZI_CLUSTER_LABEL, connectName).build()))
+                        .compose(connectors -> Future.join(
+                                connectors.stream().map(connector -> maybeUpdateConnectorStatus(reconciliation, connector, null, error))
+                                        .collect(Collectors.toList())
+                        ))
+                        .onComplete(ignore -> connectorStatuses.fail(error));
 
-                    return connectorStatuses.future();
-                } else {
-                    return Future.failedFuture(error);
-                }
+                return connectorStatuses.future();
             });
         }
     }
@@ -441,7 +440,7 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
             LOGGER.infoCr(reconciliation, "creating/updating connector: {}", connectorName);
 
             if (!useResources) {
-                return Future.failedFuture(new NoSuchResourceException(reconciliation.kind() + " " + reconciliation.name() + " is not configured with annotation " + Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES));
+                return Future.failedFuture(connectorsNotEnabledCluster(reconciliation.name()));
             } else {
                 return maybeCreateOrUpdateConnector(reconciliation, host, apiClient, connectorName, connector.getSpec(), connector);
             }
@@ -477,43 +476,45 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
                     // Check whether a KafkaConnect exists
                     VertxUtil.toFuture(resourceOperator.getAsync(namespace, connectName))
                             .compose(connect -> {
-                                KafkaConnectApi apiClient = connectClientProvider.apply(vertx);
                                 if (connect == null) {
-                                    Reconciliation r = new Reconciliation("connector-watch", kind(),
-                                            resource.getMetadata().getNamespace(), connectName);
+                                    // Connect cluster does not exist, so we cannot reconcile the connector. We update the status of the connector to indicate that it is orphaned.
+                                    Reconciliation r = new Reconciliation("connector-watch", kind(), resource.getMetadata().getNamespace(), connectName);
                                     updateStatus(r, noConnectCluster(namespace, connectName), resource, connectorOperator);
                                     LOGGER.infoCr(r, "{} {} in namespace {} was {}, but Connect cluster {} does not exist", connectorKind, connectorName, namespace, action, connectName);
                                     return Future.succeededFuture();
-                                } else {
-                                    // grab the lock and call reconcileConnectors()
-                                    // (i.e. short circuit doing a whole KafkaConnect reconciliation).
+                                } else if (!ReconcilerUtils.matchesSelector(selector(), connect)) {
+                                    // The Connect cluster does not match the selector and is not operated by this operator instance. We ignore the connector and do not reconcile it.
                                     Reconciliation reconciliation = new Reconciliation("connector-watch", kind(), resource.getMetadata().getNamespace(), connectName);
+                                    LOGGER.debugCr(reconciliation, "{} {} in namespace {} was {}, but Connect cluster {} does not match label selector {} and will be ignored", connectorKind, connectorName, namespace, action, connectName, selector());
+                                    return Future.succeededFuture();
+                                } else if (action != Watcher.Action.DELETED && !isUseResources(connect)) {
+                                    // The Connect cluster does not have connector resources enabled. We update the status of the connector to indicate that it is orphaned.
+                                    Reconciliation reconciliation = new Reconciliation("connector-watch", kind(), resource.getMetadata().getNamespace(), connectName);
+                                    LOGGER.warnCr(reconciliation, "{} {} in namespace {} was {}, but Connect cluster {} does not have connector resources enabled", connectorKind, connectorName, namespace, action, connectName);
 
-                                    if (!ReconcilerUtils.matchesSelector(selector(), connect)) {
-                                        LOGGER.debugCr(reconciliation, "{} {} in namespace {} was {}, but Connect cluster {} does not match label selector {} and will be ignored", connectorKind, connectorName, namespace, action, connectName, selector());
-                                        return Future.succeededFuture();
-                                    } else if (connect.getSpec() != null && connect.getSpec().getReplicas() == 0 && !Annotations.isReconciliationPausedWithAnnotation(resource)) {
-                                        LOGGER.infoCr(reconciliation, "{} {} in namespace {} was {}, but Connect cluster {} has 0 replicas", connectorKind, connectorName, namespace, action, connectName);
+                                    return withLock(reconciliation, LOCK_TIMEOUT_MS,
+                                            () -> maybeUpdateConnectorStatus(reconciliation, resource, null, connectorsNotEnabledCluster(connectName))
+                                                    .compose(reconcileResult -> {
+                                                        LOGGER.infoCr(reconciliation, "reconciled");
+                                                        return Future.succeededFuture();
+                                                    }));
+                                } else if (action != Watcher.Action.DELETED && Annotations.isReconciliationPausedWithAnnotation(resource)) {
+                                    // The Connector has paused reconciliation annotation. We update the status of the connector to indicate that it is paused.
+                                    Reconciliation reconciliation = new Reconciliation("connector-watch", kind(), resource.getMetadata().getNamespace(), connectName);
+                                    LOGGER.infoCr(reconciliation, "{} {} in namespace {} was {}, but its reconciliation is paused", connectorKind, connectorName, namespace, action);
 
-                                        return withLock(reconciliation, LOCK_TIMEOUT_MS,
-                                                () -> maybeUpdateConnectorStatus(reconciliation, resource, null, zeroReplicas(namespace, connectName))
-                                                        .compose(reconcileResult -> {
-                                                            LOGGER.infoCr(reconciliation, "reconciled");
-                                                            return Future.succeededFuture();
-                                                        }));
-                                    } else {
-                                        LOGGER.infoCr(reconciliation, "{} {} in namespace {} was {}", connectorKind, connectorName, namespace, action);
-
-                                        return withLock(reconciliation, LOCK_TIMEOUT_MS,
-                                                () -> reconcileConnectorAndHandleResult(reconciliation,
-                                                                KafkaConnectResources.qualifiedServiceName(connectName, namespace), apiClient,
-                                                                isUseResources(connect),
-                                                                resource.getMetadata().getName(), action == Watcher.Action.DELETED ? null : resource)
-                                                        .compose(reconcileResult -> {
-                                                            LOGGER.infoCr(reconciliation, "reconciled");
-                                                            return Future.succeededFuture(reconcileResult);
-                                                        }));
-                                    }
+                                    return withLock(reconciliation, LOCK_TIMEOUT_MS,
+                                            () -> maybeUpdateConnectorStatus(reconciliation, resource, null, null)
+                                                    .compose(reconcileResult -> {
+                                                        LOGGER.infoCr(reconciliation, "reconciled");
+                                                        return Future.succeededFuture();
+                                                    }));
+                                } else {
+                                    // For anything else, we trigger the Connect reconciliation
+                                    Reconciliation reconciliation = new Reconciliation("watch", connect.getKind(), namespace, connectName);
+                                    LOGGER.infoCr(reconciliation, "{} {} in namespace {} was {}", connectorKind, connectorName, namespace, action);
+                                    reconcile(reconciliation);
+                                    return Future.succeededFuture();
                                 }
                             });
                 } else {
@@ -553,6 +554,13 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
             topics = connectorStatus.topics.stream().sorted().collect(Collectors.toList());
             conditions.addAll(connectorStatus.conditions);
             autoRestart = connectorStatus.autoRestart;
+        } else if (error != null
+                && connector.getSpec() != null
+                && connector.getSpec().getAutoRestart() != null
+                && connector.getSpec().getAutoRestart().isEnabled()
+                && connector.getStatus() != null) {
+            // The current state of the connector is unknown => we keep the previous auto-restart status to not lose the restart count and the back-off
+            autoRestart = connector.getStatus().getAutoRestart();
         }
 
         Set<Condition> unknownAndDeprecatedConditions = validate(reconciliation, connector);
@@ -877,6 +885,18 @@ public class KafkaConnectAssemblyOperator extends AbstractConnectOperator<Kubern
      */
     private static NoSuchResourceException noConnectCluster(String connectNamespace, String connectName) {
         return new NoSuchResourceException("KafkaConnect resource '" + connectName + "' identified by label '" + Labels.STRIMZI_CLUSTER_LABEL + "' does not exist in namespace " + connectNamespace + ".");
+    }
+
+    /**
+     * Creates an exception indicating that the KafkaConnect resource which would match given KafkaConnector resource
+     * does not have the connector resources enabled.
+     *
+     * @param connectName   Name of the KafkaConnect resource
+     *
+     * @return  NoSuchResourceException indicating that the Connect cluster does not have the connector operator enabled
+     */
+    private static NoSuchResourceException connectorsNotEnabledCluster(String connectName) {
+        return new NoSuchResourceException("KafkaConnect " + connectName + " is not configured with annotation " + Annotations.STRIMZI_IO_USE_CONNECTOR_RESOURCES);
     }
 
     /**
