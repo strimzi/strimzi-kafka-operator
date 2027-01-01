@@ -319,6 +319,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -428,6 +429,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         MockKafkaReconciler kr = new MockKafkaReconciler(
@@ -529,6 +531,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         MockKafkaReconciler kr = new MockKafkaReconciler(
@@ -628,6 +631,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -759,6 +763,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -913,6 +918,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -1076,6 +1082,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -1240,6 +1247,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS, newPool)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -1383,6 +1391,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -1555,6 +1564,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(newControllersPool, newBrokersPool)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -1728,6 +1738,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(newControllersPool, newBrokersPool)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -1863,6 +1874,10 @@ public class KafkaAssemblyOperatorWithKRaftTest {
                 .onComplete(context.failing(v -> context.verify(() -> {
                     assertThat(v, instanceOf(InvalidConfigurationException.class));
                     assertThat(v.getMessage(), is("No KafkaNodePools found for Kafka cluster my-cluster"));
+
+                    // The check happens before anything is created
+                    verify(secretOps, never()).reconcile(any(), any(), any(), any());
+                    verify(mockPodSetOps, never()).listAsync(any(), any(Labels.class));
                     async.flag();
                 })));
     }
@@ -2085,6 +2100,7 @@ public class KafkaAssemblyOperatorWithKRaftTest {
         when(mockKafkaOps.updateStatusAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         CrdOperator<KubernetesClient, KafkaNodePool, KafkaNodePoolList> mockKafkaNodePoolOps = supplier.kafkaNodePoolOperator;
+        when(mockKafkaNodePoolOps.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of(CONTROLLERS, BROKERS)));
         ArgumentCaptor<KafkaNodePool> kafkaNodePoolStatusCaptor = ArgumentCaptor.forClass(KafkaNodePool.class);
         when(mockKafkaNodePoolOps.updateStatusAsync(any(), kafkaNodePoolStatusCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -2138,14 +2154,14 @@ public class KafkaAssemblyOperatorWithKRaftTest {
             this.mockKafkaReconciler = mockKafkaReconciler;
         }
 
-        ReconciliationState createReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly) {
-            state = new MockReconciliationState(reconciliation, kafkaAssembly);
+        ReconciliationState createReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly, List<KafkaNodePool> nodePools) {
+            state = new MockReconciliationState(reconciliation, kafkaAssembly, nodePools);
             return state;
         }
 
         class MockReconciliationState extends ReconciliationState {
-            MockReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly) {
-                super(reconciliation, kafkaAssembly);
+            MockReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly, List<KafkaNodePool> nodePools) {
+                super(reconciliation, kafkaAssembly, nodePools);
             }
 
             @Override

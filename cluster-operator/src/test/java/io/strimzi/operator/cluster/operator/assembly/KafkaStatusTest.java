@@ -28,6 +28,7 @@ import io.strimzi.operator.cluster.model.KafkaVersion;
 import io.strimzi.operator.cluster.model.clustersecurity.kafka.KafkaClusterSecurityContext;
 import io.strimzi.operator.cluster.operator.resource.ResourceOperatorSupplier;
 import io.strimzi.operator.common.Reconciliation;
+import io.strimzi.operator.common.model.Labels;
 import io.strimzi.operator.common.model.PasswordGenerator;
 import io.strimzi.operator.common.model.StatusUtils;
 import io.strimzi.operator.common.operator.MockCertIssuer;
@@ -122,6 +123,7 @@ public class KafkaStatusTest {
     public void testStatusAfterSuccessfulReconciliationWithPreviousFailure(VertxTestContext context) {
         Kafka kafka = getKafkaCrd();
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+        when(supplier.kafkaNodePoolOperator.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of()));
 
         // Mock the Kafka Operator
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
@@ -227,6 +229,7 @@ public class KafkaStatusTest {
     public void testStatusAfterSuccessfulReconciliationWithPreviousSuccess(VertxTestContext context) {
         Kafka kafka = getKafkaCrd();
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+        when(supplier.kafkaNodePoolOperator.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of()));
 
         // Mock the Kafka Operator
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
@@ -298,6 +301,7 @@ public class KafkaStatusTest {
     public void testStatusAfterFailedReconciliationWithPreviousFailure(VertxTestContext context, Throwable exception) {
         Kafka kafka = getKafkaCrd();
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+        when(supplier.kafkaNodePoolOperator.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of()));
 
         // Mock the Kafka Operator
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
@@ -356,6 +360,7 @@ public class KafkaStatusTest {
     public void testStatusAfterFailedReconciliationWithPreviousSuccess(VertxTestContext context) {
         Kafka kafka = getKafkaCrd();
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+        when(supplier.kafkaNodePoolOperator.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of()));
 
         // Mock the Kafka Operator
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
@@ -440,6 +445,7 @@ public class KafkaStatusTest {
     @Test
     public void testStatusAfterClusterSecurityDecodingFailure(VertxTestContext context) {
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+        when(supplier.kafkaNodePoolOperator.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of()));
 
         // Mock the Kafka Operator
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
@@ -492,6 +498,7 @@ public class KafkaStatusTest {
         kafka.setStatus(null);
 
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+        when(supplier.kafkaNodePoolOperator.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of()));
 
         // Mock the Kafka Operator
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
@@ -530,6 +537,7 @@ public class KafkaStatusTest {
         Kafka kafka = getKafkaCrd();
 
         ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+        when(supplier.kafkaNodePoolOperator.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.completedFuture(List.of()));
 
         // Mock the Kafka Operator
         CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
@@ -550,6 +558,54 @@ public class KafkaStatusTest {
 
             assertThat(kafkaCaptor.getAllValues().size(), is(1));
         });
+    }
+
+    @Test
+    public void testStatusAfterFailedNodePoolListing(VertxTestContext context) {
+        Kafka kafka = new KafkaBuilder(getKafkaCrd())
+                .editStatus()
+                    .withOperatorLastSuccessfulVersion("1.0.0")
+                    .withKafkaVersion("4.0.0")
+                    .withKafkaMetadataVersion("4.0-IV3")
+                .endStatus()
+                .build();
+        ResourceOperatorSupplier supplier = ResourceUtils.supplierWithMocks(false);
+        when(supplier.kafkaNodePoolOperator.listAsync(any(), any(Labels.class))).thenReturn(CompletableFuture.failedFuture(new RuntimeException("Listing failed")));
+
+        // Mock the Kafka Operator
+        CrdOperator<KubernetesClient, Kafka, KafkaList> mockKafkaOps = supplier.kafkaOperator;
+        when(mockKafkaOps.getAsync(eq(namespace), eq(clusterName))).thenReturn(CompletableFuture.completedFuture(kafka));
+
+        ArgumentCaptor<Kafka> kafkaCaptor = ArgumentCaptor.forClass(Kafka.class);
+        when(mockKafkaOps.updateStatusAsync(any(), kafkaCaptor.capture())).thenReturn(CompletableFuture.completedFuture(null));
+
+        KafkaAssemblyOperator kao = new KafkaAssemblyOperator(vertx, new PlatformFeaturesAvailability(false, kubernetesVersion),
+                certIssuer,
+                passwordGenerator,
+                supplier,
+                config);
+
+        Checkpoint async = context.checkpoint();
+        kao.reconcile(new Reconciliation("test-trigger", Kafka.RESOURCE_KIND, namespace, clusterName)).onComplete(context.failing(e -> context.verify(() -> {
+            assertThat(e.getMessage(), is("Listing failed"));
+
+            KafkaStatus status = kafkaCaptor.getValue().getStatus();
+
+            assertThat(status.getConditions().size(), is(1));
+            assertThat(status.getConditions().get(0).getType(), is("NotReady"));
+            assertThat(status.getConditions().get(0).getReason(), is("RuntimeException"));
+            assertThat(status.getConditions().get(0).getMessage(), is("Listing failed"));
+            assertThat(status.getObservedGeneration(), is(2L));
+
+            // The fields from the previous status are preserved
+            assertThat(status.getClusterId(), is("my-cluster-id"));
+            assertThat(status.getOperatorLastSuccessfulVersion(), is("1.0.0"));
+            assertThat(status.getKafkaVersion(), is("4.0.0"));
+            assertThat(status.getKafkaMetadataVersion(), is("4.0-IV3"));
+            assertThat(status.getClusterSecurity(), is(notNullValue()));
+
+            async.flag();
+        })));
     }
 
     // This allows to test the status handling when reconciliation succeeds

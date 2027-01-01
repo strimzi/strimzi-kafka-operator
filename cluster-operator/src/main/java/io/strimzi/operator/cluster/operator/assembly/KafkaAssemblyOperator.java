@@ -154,85 +154,126 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
     }
 
     @Override
-    @SuppressWarnings({"checkstyle:NPathComplexity"})
     public Future<KafkaStatus> createOrUpdate(Reconciliation reconciliation, Kafka kafkaAssembly) {
-        Promise<KafkaStatus> createOrUpdatePromise = Promise.promise();
-        ReconciliationState reconcileState = createReconciliationState(reconciliation, kafkaAssembly);
+        return VertxUtil.toFuture(nodePoolOperator.listAsync(reconciliation.namespace(), Labels.fromMap(Map.of(Labels.STRIMZI_CLUSTER_LABEL, reconciliation.name()))))
+                .recover(error -> {
+                    LOGGER.errorCr(reconciliation, "Failed to get the KafkaNodePool resources", error);
+                    return Future.failedFuture(reconciliationFailed(kafkaAssembly, new KafkaStatus(), error));
+                })
+                .compose(nodePools -> {
+                    ReconciliationState reconcileState = createReconciliationState(reconciliation, kafkaAssembly, nodePools);
 
-        reconcile(reconcileState).onComplete(reconcileResult -> {
-            KafkaStatus status = reconcileState.kafkaStatus;
-            Condition condition;
+                    return reconcile(reconcileState)
+                            .map(i -> reconciliationSucceeded(kafkaAssembly, reconcileState.kafkaStatus))
+                            .recover(error -> Future.failedFuture(reconciliationFailed(kafkaAssembly, reconcileState.kafkaStatus, error)));
+                });
+    }
 
-            if (kafkaAssembly.getMetadata().getGeneration() != null)    {
-                status.setObservedGeneration(kafkaAssembly.getMetadata().getGeneration());
+    /**
+     * Completes the status after a successful reconciliation.
+     *
+     * @param kafkaAssembly     The Kafka custom resource
+     * @param status            The status created during the reconciliation
+     *
+     * @return  The completed status
+     */
+    private KafkaStatus reconciliationSucceeded(Kafka kafkaAssembly, KafkaStatus status) {
+        copyFromPreviousStatus(kafkaAssembly, status);
+
+        // successful reconcile, write operator version to successful reconcile field
+        status.setOperatorLastSuccessfulVersion(OPERATOR_VERSION);
+        status.addCondition(new ConditionBuilder()
+                .withLastTransitionTime(StatusUtils.iso8601(clock.instant()))
+                .withType("Ready")
+                .withStatus("True")
+                .build());
+
+        return status;
+    }
+
+    /**
+     * Completes the status after a failed reconciliation and wraps it into an exception.
+     *
+     * @param kafkaAssembly     The Kafka custom resource
+     * @param status            The status created during the reconciliation
+     * @param error             The error that caused the reconciliation to fail
+     *
+     * @return  The exception with the completed status and the original error
+     */
+    private ReconciliationException reconciliationFailed(Kafka kafkaAssembly, KafkaStatus status, Throwable error) {
+        copyFromPreviousStatus(kafkaAssembly, status);
+
+        status.addCondition(new ConditionBuilder()
+                .withLastTransitionTime(StatusUtils.iso8601(clock.instant()))
+                .withType("NotReady")
+                .withStatus("True")
+                .withReason(error.getClass().getSimpleName())
+                .withMessage(error.getMessage())
+                .build());
+
+        return new ReconciliationException(status, error);
+    }
+
+    /**
+     * Sets the observed generation in the new status. And when some of the fields are not set in the new status (for
+     * example because the reconciliation failed), but the existing resource has them set in its status, copies them over.
+     *
+     * @param kafkaAssembly     The Kafka custom resource with the previous status
+     * @param status            The new status
+     */
+    private static void copyFromPreviousStatus(Kafka kafkaAssembly, KafkaStatus status) {
+        if (kafkaAssembly.getMetadata().getGeneration() != null)    {
+            status.setObservedGeneration(kafkaAssembly.getMetadata().getGeneration());
+        }
+
+        if (kafkaAssembly.getStatus() != null)  {
+            if (status.getClusterId() == null
+                    && kafkaAssembly.getStatus().getClusterId() != null)  {
+                // Copy the Cluster ID if needed
+                status.setClusterId(kafkaAssembly.getStatus().getClusterId());
             }
 
-            // When some of the fields are not set in the new status (for example because the reconciliation failed),
-            // but the existing resource has them set in its status, we copy them over.
-            if (kafkaAssembly.getStatus() != null)  {
-                if (status.getClusterId() == null
-                        && kafkaAssembly.getStatus().getClusterId() != null)  {
-                    // Copy the Cluster ID if needed
-                    status.setClusterId(kafkaAssembly.getStatus().getClusterId());
-                }
-
-                if (kafkaAssembly.getStatus().getOperatorLastSuccessfulVersion() != null)  {
-                    // Copy the last successful operator version if needed
-                    status.setOperatorLastSuccessfulVersion(kafkaAssembly.getStatus().getOperatorLastSuccessfulVersion());
-                }
-
-                if (status.getKafkaVersion() == null
-                        && kafkaAssembly.getStatus().getKafkaVersion() != null)  {
-                    // Copy the Kafka version if needed
-                    status.setKafkaVersion(kafkaAssembly.getStatus().getKafkaVersion());
-                }
-
-                if (status.getKafkaMetadataVersion() == null
-                        && kafkaAssembly.getStatus().getKafkaMetadataVersion() != null)  {
-                    // Copy the metadata version if needed
-                    status.setKafkaMetadataVersion(kafkaAssembly.getStatus().getKafkaMetadataVersion());
-                }
-
-                if (status.getAutoRebalance() == null
-                        && kafkaAssembly.getStatus().getAutoRebalance() != null
-                        && reconcileState.isAutoRebalancingEnabled()) {
-                    // Copy the auto-rebalance state if needed (i.e. reconciliation failed) but only if
-                    // the auto-rebalance is enabled otherwise I could reset it to null if needed
-                    status.setAutoRebalance(kafkaAssembly.getStatus().getAutoRebalance());
-                }
-
-                if (status.getClusterSecurity() == null)    {
-                    // Copy the cluster security state if needed
-                    status.setClusterSecurity(kafkaAssembly.getStatus().getClusterSecurity());
-                }
+            if (kafkaAssembly.getStatus().getOperatorLastSuccessfulVersion() != null)  {
+                // Copy the last successful operator version if needed
+                status.setOperatorLastSuccessfulVersion(kafkaAssembly.getStatus().getOperatorLastSuccessfulVersion());
             }
 
-            if (reconcileResult.succeeded())    {
-                condition = new ConditionBuilder()
-                        .withLastTransitionTime(StatusUtils.iso8601(clock.instant()))
-                        .withType("Ready")
-                        .withStatus("True")
-                        .build();
-
-                // successful reconcile, write operator version to successful reconcile field
-                status.setOperatorLastSuccessfulVersion(OPERATOR_VERSION);
-                status.addCondition(condition);
-                createOrUpdatePromise.complete(status);
-            } else {
-                condition = new ConditionBuilder()
-                        .withLastTransitionTime(StatusUtils.iso8601(clock.instant()))
-                        .withType("NotReady")
-                        .withStatus("True")
-                        .withReason(reconcileResult.cause().getClass().getSimpleName())
-                        .withMessage(reconcileResult.cause().getMessage())
-                        .build();
-
-                status.addCondition(condition);
-                createOrUpdatePromise.fail(new ReconciliationException(status, reconcileResult.cause()));
+            if (status.getKafkaVersion() == null
+                    && kafkaAssembly.getStatus().getKafkaVersion() != null)  {
+                // Copy the Kafka version if needed
+                status.setKafkaVersion(kafkaAssembly.getStatus().getKafkaVersion());
             }
-        });
 
-        return createOrUpdatePromise.future();
+            if (status.getKafkaMetadataVersion() == null
+                    && kafkaAssembly.getStatus().getKafkaMetadataVersion() != null)  {
+                // Copy the metadata version if needed
+                status.setKafkaMetadataVersion(kafkaAssembly.getStatus().getKafkaMetadataVersion());
+            }
+
+            if (status.getAutoRebalance() == null
+                    && kafkaAssembly.getStatus().getAutoRebalance() != null
+                    && isAutoRebalancingEnabled(kafkaAssembly)) {
+                // Copy the auto-rebalance state if needed (i.e. reconciliation failed) but only if
+                // the auto-rebalance is enabled otherwise I could reset it to null if needed
+                status.setAutoRebalance(kafkaAssembly.getStatus().getAutoRebalance());
+            }
+
+            if (status.getClusterSecurity() == null)    {
+                // Copy the cluster security state if needed
+                status.setClusterSecurity(kafkaAssembly.getStatus().getClusterSecurity());
+            }
+        }
+    }
+
+    /**
+     * Checks if autorebalance is enabled in the Cruise Control configuration.
+     *
+     * @param kafkaAssembly     The Kafka custom resource
+     *
+     * @return true if the autorebalance is enabled within the Cruise Control configuration, false otherwise
+     */
+    private static boolean isAutoRebalancingEnabled(Kafka kafkaAssembly) {
+        return kafkaAssembly.getSpec().getCruiseControl() != null && kafkaAssembly.getSpec().getCruiseControl().getAutoRebalance() != null;
     }
 
     Future<Void> reconcile(ReconciliationState reconcileState)  {
@@ -260,8 +301,8 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
         return chainPromise.future();
     }
 
-    ReconciliationState createReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly) {
-        return new ReconciliationState(reconciliation, kafkaAssembly);
+    ReconciliationState createReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly, List<KafkaNodePool> nodePools) {
+        return new ReconciliationState(reconciliation, kafkaAssembly, nodePools);
     }
 
     /**
@@ -271,6 +312,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
         private final String namespace;
         private final String name;
         private final Kafka kafkaAssembly;
+        private final List<KafkaNodePool> nodePools;
         private final Reconciliation reconciliation;
 
         /* test */ KafkaVersionChange versionChange;
@@ -288,15 +330,16 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
 
         /* test */ KafkaStatus kafkaStatus = new KafkaStatus();
 
-        ReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly) {
+        ReconciliationState(Reconciliation reconciliation, Kafka kafkaAssembly, List<KafkaNodePool> nodePools) {
             this.reconciliation = reconciliation;
             this.kafkaAssembly = kafkaAssembly;
+            this.nodePools = nodePools;
             this.namespace = kafkaAssembly.getMetadata().getNamespace();
             this.name = kafkaAssembly.getMetadata().getName();
         }
 
         /**
-         * Initializes the reconciliation state.
+         * Initializes the reconciliation state and checks that the node pools exist.
          *
          * @return  Future that returns when the reconciliation state has been initialized
          */
@@ -306,10 +349,16 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
                 this.securityContext = KafkaClusterSecurityContext.fromCrd(kafkaAssembly, pfa.getOidcDiscovery());
                 this.kafkaStatus.setClusterSecurity(securityContext.toStatus());
 
+                // Check that the node pools exist before anything is created or changed. The node pools are validated
+                // in detail later when the KafkaCluster model is created.
+                if (nodePools.isEmpty()) {
+                    throw new InvalidConfigurationException("No KafkaNodePools found for Kafka cluster " + name);
+                }
+
                 // NOTE: To correctly propagate any possible errors into the Kafka CR, we have to make sure to fail
                 // the Future in case of any errors.
                 return Future.succeededFuture(this);
-            } catch (InvalidResourceException e) {
+            } catch (InvalidResourceException | InvalidConfigurationException e) {
                 return Future.failedFuture(e);
             }
         }
@@ -489,12 +538,11 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
          * method expects that the information about current storage and replicas are collected and passed as arguments.
          * Overriding this method can be used to get mocked reconciler.
          *
-         * @param nodePools         List of node pools belonging to this cluster
          * @param kafkaCluster      The KafkaCluster model instance
          *
          * @return  KafkaReconciler instance
          */
-        KafkaReconciler kafkaReconciler(List<KafkaNodePool> nodePools, KafkaCluster kafkaCluster) {
+        KafkaReconciler kafkaReconciler(KafkaCluster kafkaCluster) {
             return new KafkaReconciler(
                     reconciliation,
                     kafkaAssembly,
@@ -523,18 +571,8 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
                     .withStrimziCluster(reconciliation.name())
                     .withStrimziName(KafkaResources.kafkaComponentName(reconciliation.name()));
 
-            Future<List<KafkaNodePool>> nodePoolFuture = VertxUtil.toFuture(nodePoolOperator.listAsync(namespace, Labels.fromMap(Map.of(Labels.STRIMZI_CLUSTER_LABEL, name))));
-            Future<List<StrimziPodSet>> podSetFuture = VertxUtil.toFuture(strimziPodSetOperator.listAsync(namespace, kafkaSelectorLabels));
-
-            return Future.join(podSetFuture, nodePoolFuture)
-                    .compose(res -> {
-                        List<StrimziPodSet> podSets = res.resultAt(0);
-                        List<KafkaNodePool> nodePools = res.resultAt(1);
-
-                        if (nodePools.isEmpty()) {
-                            throw new InvalidConfigurationException("No KafkaNodePools found for Kafka cluster " + name);
-                        }
-
+            return VertxUtil.toFuture(strimziPodSetOperator.listAsync(namespace, kafkaSelectorLabels))
+                    .compose(podSets -> {
                         Map<String, Storage> oldStorage = new HashMap<>();
 
                         if (podSets != null) {
@@ -558,7 +596,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
                                     kafkaBrokerResources = kafkaCluster.getBrokerResourceRequirementsByPoolName();
                                     scalingDownBlockedNodes = kafkaClusterCreator.scalingDownBlockedNodes();
 
-                                    return Future.succeededFuture(kafkaReconciler(nodePools, kafkaCluster));
+                                    return Future.succeededFuture(kafkaReconciler(kafkaCluster));
                                 });
                     });
         }
@@ -704,7 +742,7 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
          * @return  Future with Reconciliation State
          */
         Future<ReconciliationState> reconcileKafkaAutoRebalancing() {
-            if (isAutoRebalancingEnabled()) {
+            if (isAutoRebalancingEnabled(kafkaAssembly)) {
                 return VertxUtil.toFuture(kafkaAutoRebalancingReconciler()
                         .reconcile(kafkaStatus))
                         .map(this);
@@ -728,15 +766,6 @@ public class KafkaAssemblyOperator extends AbstractAssemblyOperator<KubernetesCl
             return VertxUtil.toFuture(entityOperatorReconciler()
                             .reconcile(imagePullPolicy, imagePullSecrets, clock))
                     .map(this);
-        }
-
-        /**
-         * Checks if autorebalance is enabled in the Cruise Control configuration.
-         *
-         * @return true if the autorebalance is enabled within the Cruise Control configuration, false otherwise
-         */
-        boolean isAutoRebalancingEnabled() {
-            return kafkaAssembly.getSpec().getCruiseControl() != null && kafkaAssembly.getSpec().getCruiseControl().getAutoRebalance() != null;
         }
     }
 
