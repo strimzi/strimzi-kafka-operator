@@ -384,6 +384,7 @@ public class KafkaMirrorMaker2AssemblyOperatorConnectorOffsetsTest {
         when(mockConnectApi.getConnectorOffsets(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(OFFSETS_JSON));
         when(supplier.configMapOperations.getAsync(NAMESPACE, CONFIGMAP_NAME)).thenReturn(CompletableFuture.completedFuture(null));
         when(supplier.configMapOperations.reconcile(any(), any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+        when(supplier.mirrorMaker2Operator.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(kafkaMirrorMaker2));
         when(supplier.mirrorMaker2Operator.patchAsync(any(), any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException("Patch CR failed")));
 
         op.manageConnectorOffsets(reconciliation, CONNECT_HOSTNAME, mockConnectApi, connectorName, kafkaMirrorMaker2, kafkaMirrorMaker2SourceConnector.getSpec(), new ArrayList<>())
@@ -424,6 +425,7 @@ public class KafkaMirrorMaker2AssemblyOperatorConnectorOffsetsTest {
         when(mockConnectApi.getConnectorOffsets(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(OFFSETS_JSON));
         when(supplier.configMapOperations.getAsync(NAMESPACE, CONFIGMAP_NAME)).thenReturn(CompletableFuture.completedFuture(null));
         when(supplier.configMapOperations.reconcile(any(), any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+        when(supplier.mirrorMaker2Operator.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(kafkaMirrorMaker2));
         when(supplier.mirrorMaker2Operator.patchAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         op.manageConnectorOffsets(reconciliation, CONNECT_HOSTNAME, mockConnectApi, connectorName, kafkaMirrorMaker2, kafkaMirrorMaker2SourceConnector.getSpec(), new ArrayList<>())
@@ -498,6 +500,7 @@ public class KafkaMirrorMaker2AssemblyOperatorConnectorOffsetsTest {
         when(mockConnectApi.getConnectorOffsets(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(OFFSETS_JSON));
         when(supplier.configMapOperations.getAsync(NAMESPACE, CONFIGMAP_NAME)).thenReturn(CompletableFuture.completedFuture(existingCM));
         when(supplier.configMapOperations.reconcile(any(), any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
+        when(supplier.mirrorMaker2Operator.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(kafkaMirrorMaker2));
         when(supplier.mirrorMaker2Operator.patchAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         op.manageConnectorOffsets(reconciliation, CONNECT_HOSTNAME, mockConnectApi, connectorName, kafkaMirrorMaker2, kafkaMirrorMaker2SourceConnector.getSpec(), new ArrayList<>())
@@ -873,6 +876,7 @@ public class KafkaMirrorMaker2AssemblyOperatorConnectorOffsetsTest {
         when(mockConnectApi.status(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(STOPPED_STATE_MAP));
         when(supplier.configMapOperations.getAsync(NAMESPACE, CONFIGMAP_NAME)).thenReturn(CompletableFuture.completedFuture(alterOffsetsConfigMap));
         when(mockConnectApi.alterConnectorOffsets(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName, OFFSETS_JSON)).thenReturn(CompletableFuture.completedFuture(null));
+        when(supplier.mirrorMaker2Operator.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(kafkaMirrorMaker2));
         when(supplier.mirrorMaker2Operator.patchAsync(any(), any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException("Patch CR failed")));
 
         op.manageConnectorOffsets(reconciliation, CONNECT_HOSTNAME, mockConnectApi, connectorName, kafkaMirrorMaker2, kafkaMirrorMaker2SourceConnector.getSpec(), new ArrayList<>())
@@ -917,6 +921,7 @@ public class KafkaMirrorMaker2AssemblyOperatorConnectorOffsetsTest {
         when(mockConnectApi.status(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(STOPPED_STATE_MAP));
         when(supplier.configMapOperations.getAsync(NAMESPACE, CONFIGMAP_NAME)).thenReturn(CompletableFuture.completedFuture(alterOffsetsConfigMap));
         when(mockConnectApi.alterConnectorOffsets(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName, OFFSETS_JSON)).thenReturn(CompletableFuture.completedFuture(null));
+        when(supplier.mirrorMaker2Operator.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(kafkaMirrorMaker2));
         when(supplier.mirrorMaker2Operator.patchAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         op.manageConnectorOffsets(reconciliation, CONNECT_HOSTNAME, mockConnectApi, connectorName, kafkaMirrorMaker2, kafkaMirrorMaker2SourceConnector.getSpec(), new ArrayList<>())
@@ -1063,6 +1068,7 @@ public class KafkaMirrorMaker2AssemblyOperatorConnectorOffsetsTest {
 
         when(mockConnectApi.status(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(STOPPED_STATE_MAP));
         when(mockConnectApi.resetConnectorOffsets(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(null));
+        when(supplier.mirrorMaker2Operator.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(kafkaMirrorMaker2));
         when(supplier.mirrorMaker2Operator.patchAsync(any(), any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException("Patch CR failed")));
 
         op.manageConnectorOffsets(reconciliation, CONNECT_HOSTNAME, mockConnectApi, connectorName, kafkaMirrorMaker2, kafkaMirrorMaker2SourceConnector.getSpec(), new ArrayList<>())
@@ -1101,6 +1107,7 @@ public class KafkaMirrorMaker2AssemblyOperatorConnectorOffsetsTest {
 
         when(mockConnectApi.status(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(STOPPED_STATE_MAP));
         when(mockConnectApi.resetConnectorOffsets(reconciliation, CONNECT_HOSTNAME, KafkaConnectCluster.REST_API_PORT, connectorName)).thenReturn(CompletableFuture.completedFuture(null));
+        when(supplier.mirrorMaker2Operator.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(kafkaMirrorMaker2));
         when(supplier.mirrorMaker2Operator.patchAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(null));
 
         op.manageConnectorOffsets(reconciliation, CONNECT_HOSTNAME, mockConnectApi, connectorName, kafkaMirrorMaker2, kafkaMirrorMaker2SourceConnector.getSpec(), new ArrayList<>())

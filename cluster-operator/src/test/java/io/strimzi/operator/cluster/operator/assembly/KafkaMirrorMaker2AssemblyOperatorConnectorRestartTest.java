@@ -233,6 +233,7 @@ public class KafkaMirrorMaker2AssemblyOperatorConnectorRestartTest {
     }
 
     private void configMock(ResourceOperatorSupplier supplier, KafkaConnectApi mockConnectApi) {
+        when(supplier.mirrorMaker2Operator.getAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(kafkaMirrorMaker2Builder(null).build()));
         when(supplier.mirrorMaker2Operator.patchAsync(any(), any())).thenReturn(CompletableFuture.completedFuture(new KafkaMirrorMaker2()));
 
         when(mockConnectApi.getConnectorConfig(any(), any(), any(), anyInt(), any())).thenReturn(
