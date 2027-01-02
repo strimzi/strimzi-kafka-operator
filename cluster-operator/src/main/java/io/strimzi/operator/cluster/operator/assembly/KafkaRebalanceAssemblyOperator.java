@@ -932,8 +932,10 @@ public class KafkaRebalanceAssemblyOperator
             case IN_EXECUTION:
                 if (dryRun) {
                     // If the returned status has an optimization result then the rebalance proposal is ready.
-                    if (taskStatusJson.has(CruiseControlRebalanceKeys.LOAD_BEFORE_OPTIMIZATION.getKey()) &&
-                            taskStatusJson.has(CruiseControlRebalanceKeys.LOAD_AFTER_OPTIMIZATION.getKey())) {
+                    // The load before the optimization is not checked because a non-verbose response (remove-disks) does not have it.
+                    // getUserTaskStatus always sets the summary and the load after the optimization, using a JSON null when the result lacks them.
+                    if (taskStatusJson.hasNonNull(CruiseControlRebalanceKeys.SUMMARY.getKey()) &&
+                            taskStatusJson.hasNonNull(CruiseControlRebalanceKeys.LOAD_AFTER_OPTIMIZATION.getKey())) {
                         LOGGER.infoCr(reconciliation, "Rebalance ({}) optimization proposal is now ready", sessionId);
                         p.complete(buildRebalanceStatus(kafkaRebalance, sessionId, KafkaRebalanceState.ProposalReady, taskStatusJson, conditions));
                         break;
@@ -1328,9 +1330,10 @@ public class KafkaRebalanceAssemblyOperator
             }
         }
 
-        if (response.getJson() != null && response.getJson().has(CruiseControlRebalanceKeys.SUMMARY.getKey())) {
-            // If there is enough data and the proposal is complete (the response has the "summary" key) then we move
-            // to ProposalReady for a dry run or to the Rebalancing state for a full run
+        if (response.getJson() != null && response.getJson().hasNonNull(CruiseControlRebalanceKeys.SUMMARY.getKey()) &&
+                response.getJson().hasNonNull(CruiseControlRebalanceKeys.LOAD_AFTER_OPTIMIZATION.getKey())) {
+            // If there is enough data and the proposal is complete (the response has the "summary" and "loadAfterOptimization" keys)
+            // then we move to ProposalReady for a dry run or to the Rebalancing state for a full run
             KafkaRebalanceState ready = dryrun ? KafkaRebalanceState.ProposalReady : KafkaRebalanceState.Rebalancing;
             return buildRebalanceStatus(kafkaRebalance, response.getUserTaskId(), ready, response.getJson(), StatusUtils.validate(reconciliation, kafkaRebalance));
         } else {
