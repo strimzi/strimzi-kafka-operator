@@ -3,6 +3,7 @@
 ## 1.5.0
 
 * Better sanitize the configuration options passed by users before they make it into the properties files (for example, new line characters in configuration keys and values)
+* Prevent removal of JBOD volumes which still contain partition replicas. The check can be disabled with the `strimzi.io/skip-broker-scaledown-check` annotation on the `Kafka` resource.
 
 ### Major changes, deprecations, and removals
 

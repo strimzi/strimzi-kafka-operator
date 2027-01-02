@@ -29,6 +29,7 @@ import io.strimzi.api.kafka.model.nodepool.KafkaNodePoolBuilder;
 import io.strimzi.api.kafka.model.nodepool.KafkaNodePoolList;
 import io.strimzi.api.kafka.model.nodepool.KafkaNodePoolStatus;
 import io.strimzi.api.kafka.model.nodepool.KafkaNodePoolStatusBuilder;
+import io.strimzi.api.kafka.model.nodepool.ProcessRoles;
 import io.strimzi.api.kafka.model.podset.StrimziPodSet;
 import io.strimzi.api.kafka.model.podset.StrimziPodSetBuilder;
 import io.strimzi.operator.cluster.ClusterOperatorConfig;
@@ -103,6 +104,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static io.strimzi.operator.cluster.model.KafkaCluster.ANNO_STRIMZI_IO_KAFKA_VERSION;
 import static io.strimzi.operator.common.Annotations.ANNO_STRIMZI_SERVER_CERT_HASH;
@@ -276,6 +278,7 @@ public class KafkaReconciler {
                 .compose(i -> podSet())
                 .compose(podSetDiffs -> rollingUpdate(podSetDiffs)) // We pass the PodSet reconciliation result this way to avoid storing it in the instance
                 .compose(i -> podsReady())
+                .compose(i -> removeOldRolesFromNodePoolStatuses())
                 .compose(i -> clusterId(kafkaStatus))
                 .compose(i -> defaultKafkaQuotas())
                 .compose(i -> brokerNodesUnregistration())
@@ -1225,7 +1228,8 @@ public class KafkaReconciler {
 
     /**
      * Updates the statuses of the used KafkaNodePools with the used node IDs. Also prepares the list of used node pools
-     * for the Kafka CR status (but the Kafka status is not updated in this method).
+     * for the Kafka CR status (but the Kafka status is not updated in this method). A role that was removed from a node
+     * pool stays in its status, because the pods are not rolled yet and still run with it.
      *
      * @param kafkaStatus   The status of the Kafka CR to add the list of node pools belonging to it
      *
@@ -1242,6 +1246,7 @@ public class KafkaReconciler {
             KafkaNodePool updatedNodePool = new KafkaNodePoolBuilder(nodePool)
                     .withStatus(
                             new KafkaNodePoolStatusBuilder(statuses.get(nodePool.getMetadata().getName()))
+                                    .withRoles(rolesWithOldRoles(nodePool, statuses.get(nodePool.getMetadata().getName()).getRoles()))
                                     .withObservedGeneration(nodePool.getMetadata().getGeneration())
                                     .build())
                     .build();
@@ -1266,5 +1271,50 @@ public class KafkaReconciler {
         // Return future
         return Future.join(statusUpdateFutures)
                 .mapEmpty();
+    }
+
+    /**
+     * Removes the roles that were removed from the KafkaNodePools from their statuses. This runs only after the pods
+     * are rolled and ready. Until then, the pods might still run with the removed role and the checks based on the
+     * status roles have to see it.
+     *
+     * @return  Future which completes when the statuses are updated
+     */
+    protected Future<Void> removeOldRolesFromNodePoolStatuses() {
+        Map<String, KafkaNodePoolStatus> statuses = kafka.nodePoolStatuses();
+        List<Future<KafkaNodePool>> statusUpdateFutures = new ArrayList<>();
+
+        for (KafkaNodePool nodePool : kafkaNodePoolCrs) {
+            String name = nodePool.getMetadata().getName();
+            List<ProcessRoles> roles = statuses.get(name).getRoles();
+
+            if (!roles.equals(rolesWithOldRoles(nodePool, roles))) {
+                // The status might have been updated earlier in this reconciliation => we need the latest resource
+                statusUpdateFutures.add(VertxUtil.toFuture(kafkaNodePoolOperator.getAsync(reconciliation.namespace(), name))
+                        .compose(current -> current == null
+                                ? Future.succeededFuture()
+                                : VertxUtil.toFuture(kafkaNodePoolOperator.updateStatusAsync(reconciliation,
+                                        new KafkaNodePoolBuilder(current).editStatus().withRoles(roles).endStatus().build()))));
+            }
+        }
+
+        return Future.join(statusUpdateFutures)
+                .mapEmpty();
+    }
+
+    /**
+     * Adds the roles from the status of the KafkaNodePool to its new roles.
+     *
+     * @param nodePool  The KafkaNodePool with the status from before this reconciliation
+     * @param roles     The new roles of the node pool
+     *
+     * @return  Sorted list with the new roles and with the roles which the status still has
+     */
+    private static List<ProcessRoles> rolesWithOldRoles(KafkaNodePool nodePool, List<ProcessRoles> roles) {
+        if (nodePool.getStatus() == null || nodePool.getStatus().getRoles() == null) {
+            return roles;
+        }
+
+        return Stream.concat(roles.stream(), nodePool.getStatus().getRoles().stream()).distinct().sorted().toList();
     }
 }

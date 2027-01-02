@@ -900,7 +900,7 @@ public class KafkaBrokerConfigurationBuilder {
     public KafkaBrokerConfigurationBuilder withLogDirs(List<VolumeMount> mounts)  {
         // We take all the data mount points and add the broker specific path
         String logDirs = mounts.stream()
-                .map(volumeMount -> volumeMount.getMountPath() + "/kafka-log" + node.nodeId()).collect(Collectors.joining(","));
+                .map(volumeMount -> VolumeUtils.kafkaLogDirPathOnMount(volumeMount.getMountPath(), node.nodeId())).collect(Collectors.joining(","));
 
         writer.sectionHeader("Kafka message logs configuration");
         writer.option("log.dirs", logDirs);
@@ -918,7 +918,7 @@ public class KafkaBrokerConfigurationBuilder {
      */
     public KafkaBrokerConfigurationBuilder withKRaftMetadataLogDir(String kraftMetadataLogDir)  {
         writer.sectionHeader("KRaft metadata log dir configuration");
-        writer.option("metadata.log.dir", kraftMetadataLogDir + "/kafka-log" + node.nodeId());
+        writer.option("metadata.log.dir", VolumeUtils.kafkaLogDirPathOnMount(kraftMetadataLogDir, node.nodeId()));
         writer.emptyLine();
 
         return this;
