@@ -8,7 +8,7 @@ import io.strimzi.api.kafka.model.common.ConnectorState;
 import io.strimzi.api.kafka.model.connect.ConnectorPlugin;
 import io.strimzi.operator.common.BackOff;
 import io.strimzi.operator.common.Reconciliation;
-import io.vertx.core.json.JsonObject;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.net.http.HttpResponse;
 import java.util.List;
@@ -30,7 +30,7 @@ public interface KafkaConnectApi {
      * @return A Future which completes with the result of the request. If the request was successful,
      * this returns information about the connector, including its name, config and tasks.
      */
-    CompletionStage<Map<String, Object>> createOrUpdatePutRequest(Reconciliation reconciliation, String host, int port, String connectorName, JsonObject configJson);
+    CompletionStage<Map<String, Object>> createOrUpdatePutRequest(Reconciliation reconciliation, String host, int port, String connectorName, ObjectNode configJson);
 
     /**
      * Make a {@code POST} request to {@code /connectors}.
@@ -47,7 +47,7 @@ public interface KafkaConnectApi {
      * @return A Future which completes with the result of the request. If the request was successful,
      * this returns information about the connector, including its name, config and tasks.
      */
-    CompletionStage<Map<String, Object>> createConnector(Reconciliation reconciliation, String host, int port, String connectorName, JsonObject configJson, ConnectorState initialState);
+    CompletionStage<Map<String, Object>> createConnector(Reconciliation reconciliation, String host, int port, String connectorName, ObjectNode configJson, ConnectorState initialState);
 
     /**
      * Make a {@code GET} request to {@code /connectors/${connectorName}/config}.

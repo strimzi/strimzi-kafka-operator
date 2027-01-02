@@ -10,7 +10,6 @@ import io.strimzi.api.kafka.model.connect.ConnectorPlugin;
 import io.strimzi.operator.common.BackOff;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.ReconciliationLogger;
-import io.vertx.core.json.JsonObject;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -59,8 +58,8 @@ class KafkaConnectApiImpl implements KafkaConnectApi {
     public CompletionStage<Map<String, Object>> createOrUpdatePutRequest(
             Reconciliation reconciliation,
             String host, int port,
-            String connectorName, JsonObject configJson) {
-        String data = configJson.toString();
+            String connectorName, ObjectNode configJson) {
+        String data = JSON_MAPPER.writeValueAsString(configJson);
         String path = "/connectors/" + connectorName + "/config";
         LOGGER.debugCr(reconciliation, "Making PUT request to {} with body {}", path, configJson);
 
@@ -93,14 +92,13 @@ class KafkaConnectApiImpl implements KafkaConnectApi {
     public CompletionStage<Map<String, Object>> createConnector(
             Reconciliation reconciliation,
             String host, int port,
-            String connectorName, JsonObject configJson, ConnectorState initialState) {
-        JsonObject request = new JsonObject()
-                .put("name", connectorName)
-                .put("config", configJson);
+            String connectorName, ObjectNode configJson, ConnectorState initialState) {
+        ObjectNode request = JSON_MAPPER.createObjectNode().put("name", connectorName);
+        request.set("config", configJson);
         if (initialState != null) {
             request.put("initial_state", initialState.name());
         }
-        String data = request.toString();
+        String data = JSON_MAPPER.writeValueAsString(request);
         String path = "/connectors";
         LOGGER.debugCr(reconciliation, "Making POST request to {} with body {}", path, request);
 

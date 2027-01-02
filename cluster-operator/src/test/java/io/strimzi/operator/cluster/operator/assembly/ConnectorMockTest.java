@@ -53,7 +53,6 @@ import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.WorkerExecutor;
-import io.vertx.core.json.JsonObject;
 import io.vertx.junit5.Checkpoint;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
@@ -68,6 +67,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -264,9 +265,9 @@ public class ConnectorMockTest {
             if (connectorStatus != null) {
                 Map<String, String> map = new HashMap<>();
                 map.put("name", connectorName);
-                for (Map.Entry<String, Object> entry : connectorStatus.config) {
-                    if (entry.getValue() != null) {
-                        map.put(entry.getKey(), entry.getValue().toString());
+                for (Map.Entry<String, JsonNode> entry : connectorStatus.config.properties()) {
+                    if (!entry.getValue().isNull()) {
+                        map.put(entry.getKey(), entry.getValue().asString());
                     }
                 }
                 return CompletableFuture.completedFuture(map);
@@ -291,7 +292,7 @@ public class ConnectorMockTest {
             String host = invocation.getArgument(1);
             LOGGER.info("###### create " + host);
             String connectorName = invocation.getArgument(3);
-            JsonObject connectorConfig = invocation.getArgument(4);
+            ObjectNode connectorConfig = invocation.getArgument(4);
             ConnectorStatus existing = connectors.get(key(host, connectorName));
             connectors.put(key(host, connectorName), new ConnectorStatus(existing != null ? existing.state : "RUNNING", connectorConfig));
             return CompletableFuture.completedFuture(null);
@@ -300,7 +301,7 @@ public class ConnectorMockTest {
             String host = invocation.getArgument(1);
             LOGGER.info("###### create " + host);
             String connectorName = invocation.getArgument(3);
-            JsonObject connectorConfig = invocation.getArgument(4);
+            ObjectNode connectorConfig = invocation.getArgument(4);
             ConnectorState initialState = invocation.getArgument(5);
             connectors.putIfAbsent(key(host, connectorName), new ConnectorStatus(initialState != null ? initialState.name() : "RUNNING", connectorConfig));
             return CompletableFuture.completedFuture(null);
@@ -2627,13 +2628,13 @@ public class ConnectorMockTest {
         verify(api, times(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
 
-        ArgumentCaptor<JsonObject> connectorConfig =  ArgumentCaptor.forClass(JsonObject.class);
+        ArgumentCaptor<ObjectNode> connectorConfig = ArgumentCaptor.forClass(ObjectNode.class);
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
                 eq(connectorName), connectorConfig.capture(), any());
         assertThat(connectors.keySet(), is(Collections.singleton(key("cluster-connect-api.testconnectorversion.svc", connectorName))));
 
-        assertThat(connectorConfig.getValue().getString("connector.plugin.version"), is("[0.1.0,)"));
+        assertThat(connectorConfig.getValue().path("connector.plugin.version").asString(), is("[0.1.0,)"));
     }
 
     /** Create connect, create connector with version specified under config */
@@ -2689,14 +2690,14 @@ public class ConnectorMockTest {
         verify(api, times(2)).list(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT));
 
-        ArgumentCaptor<JsonObject> connectorConfig = ArgumentCaptor.forClass(JsonObject.class);
+        ArgumentCaptor<ObjectNode> connectorConfig = ArgumentCaptor.forClass(ObjectNode.class);
         verify(api, times(1)).createConnector(any(),
                 eq(KafkaConnectResources.qualifiedServiceName(connectName, namespace)), eq(KafkaConnectCluster.REST_API_PORT),
                 eq(connectorName), connectorConfig.capture(), any());
         assertThat(connectors.keySet(), is(Collections.singleton(key("cluster-connect-api.testconnectorforbiddenversionconfig.svc", connectorName))));
 
         // There is no such configuration, as the `connector.plugin.version` config is forbidden and therefore ignored
-        assertThat(connectorConfig.getValue().containsKey("connector.plugin.version"), is(false));
+        assertThat(connectorConfig.getValue().has("connector.plugin.version"), is(false));
     }
 
     /** Create connect, create connector, simulate FAILED state, stop connector */
@@ -2961,5 +2962,5 @@ public class ConnectorMockTest {
     }
 
     // Utility record used during tests
-    record ConnectorStatus(String state, JsonObject config) { }
+    record ConnectorStatus(String state, ObjectNode config) { }
 }
