@@ -10,12 +10,13 @@ import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import io.strimzi.api.kafka.model.common.ConnectorState;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.test.TestUtils;
-import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.Collections;
 import java.util.Map;
@@ -80,7 +81,7 @@ public class KafkaConnectApiImplTest {
 
         KafkaConnectApi api = new KafkaConnectApiImpl();
 
-        assertThrows(Exception.class, api.createOrUpdatePutRequest(Reconciliation.DUMMY_RECONCILIATION, "127.0.0.1", server.port(), "my-connector", new JsonObject())
+        assertThrows(Exception.class, api.createOrUpdatePutRequest(Reconciliation.DUMMY_RECONCILIATION, "127.0.0.1", server.port(), "my-connector", JsonNodeFactory.instance.objectNode())
                 .whenComplete((res, ex) -> assertThat(ex.getMessage(), containsString("Unknown error message"))).toCompletableFuture()::join);
     }
 
@@ -93,7 +94,7 @@ public class KafkaConnectApiImplTest {
 
         KafkaConnectApi api = new KafkaConnectApiImpl();
 
-        assertThrows(Exception.class, api.createOrUpdatePutRequest(Reconciliation.DUMMY_RECONCILIATION, "127.0.0.1", server.port(), "my-connector", new JsonObject())
+        assertThrows(Exception.class, api.createOrUpdatePutRequest(Reconciliation.DUMMY_RECONCILIATION, "127.0.0.1", server.port(), "my-connector", JsonNodeFactory.instance.objectNode())
                 .whenComplete((res, ex) -> assertThat(ex.getMessage(), containsString("This is the error"))).toCompletableFuture()::join);
     }
 
@@ -191,7 +192,7 @@ public class KafkaConnectApiImplTest {
                         .withBody("{\"name\":\"my-connector\",\"config\":{},\"tasks\":[]}")));
 
         KafkaConnectApi api = new KafkaConnectApiImpl();
-        JsonObject config = new JsonObject().put("connector.class", "Dummy");
+        ObjectNode config = JsonNodeFactory.instance.objectNode().put("connector.class", "Dummy");
 
         api.createConnector(Reconciliation.DUMMY_RECONCILIATION, "127.0.0.1", server.port(),
                 "my-connector", config, ConnectorState.STOPPED).toCompletableFuture().join();
@@ -213,7 +214,7 @@ public class KafkaConnectApiImplTest {
         KafkaConnectApi api = new KafkaConnectApiImpl();
 
         api.createConnector(Reconciliation.DUMMY_RECONCILIATION, "127.0.0.1", server.port(),
-                "my-connector", new JsonObject(), null).toCompletableFuture().join();
+                "my-connector", JsonNodeFactory.instance.objectNode(), null).toCompletableFuture().join();
 
         // With no requested state, the initial_state field must be omitted (Connect defaults to running)
         server.verify(postRequestedFor(urlPathEqualTo("/connectors"))
@@ -232,7 +233,7 @@ public class KafkaConnectApiImplTest {
 
         ExecutionException ex = assertThrows(ExecutionException.class,
                 () -> api.createConnector(Reconciliation.DUMMY_RECONCILIATION, "127.0.0.1", server.port(),
-                        "my-connector", new JsonObject(), ConnectorState.STOPPED)
+                        "my-connector", JsonNodeFactory.instance.objectNode(), ConnectorState.STOPPED)
                         .toCompletableFuture().get());
         assertThat(ex.getCause(), instanceOf(ConnectRestException.class));
         assertThat(ex.getCause().getMessage(), containsString("Connect cluster error"));
@@ -257,7 +258,7 @@ public class KafkaConnectApiImplTest {
         KafkaConnectApi api = new KafkaConnectApiImpl();
 
         Map<String, Object> result = api.createConnector(Reconciliation.DUMMY_RECONCILIATION, "127.0.0.1", server.port(),
-                "my-connector", new JsonObject(), ConnectorState.STOPPED).toCompletableFuture().join();
+                "my-connector", JsonNodeFactory.instance.objectNode(), ConnectorState.STOPPED).toCompletableFuture().join();
 
         assertThat(result, hasEntry("name", "my-connector"));
         // It retried after the 409: the connector was POSTed twice.

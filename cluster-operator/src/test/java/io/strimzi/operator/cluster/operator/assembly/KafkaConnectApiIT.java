@@ -10,12 +10,13 @@ import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.test.container.StrimziConnectCluster;
 import io.strimzi.test.container.StrimziConnectContainer;
 import io.strimzi.test.container.StrimziKafkaCluster;
-import io.vertx.core.json.JsonObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.util.List;
@@ -127,7 +128,7 @@ public class KafkaConnectApiIT {
             .whenComplete((connectorNames, error) -> assertThat(connectorNames, is(empty())))
 
             .thenCompose(connectorNames -> {
-                JsonObject o = new JsonObject()
+                ObjectNode o = JsonNodeFactory.instance.objectNode()
                     .put("connector.class", "FileStreamSource")
                     .put("tasks.max", "1")
                     .put("file", "/dev/null")
@@ -190,7 +191,7 @@ public class KafkaConnectApiIT {
             .thenCompose(ignored -> client.restartTask("localhost", port, "test", 0))
 
             .thenCompose(ignored -> {
-                JsonObject o = new JsonObject()
+                ObjectNode o = JsonNodeFactory.instance.objectNode()
                         .put("connector.class", "ThisConnectorDoesNotExist")
                         .put("tasks.max", "1")
                         .put("file", "/dev/null")
@@ -207,7 +208,7 @@ public class KafkaConnectApiIT {
             })
 
             .thenCompose(ignored -> {
-                JsonObject o = new JsonObject()
+                ObjectNode o = JsonNodeFactory.instance.objectNode()
                         .put("connector.class", "FileStreamSource")
                         .put("tasks.max", "dog")
                         .put("file", "/dev/null")

@@ -35,7 +35,6 @@ import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.WorkerExecutor;
-import io.vertx.core.json.JsonObject;
 import io.vertx.junit5.Checkpoint;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
@@ -49,6 +48,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -575,9 +575,9 @@ public class KafkaMirrorMaker2AssemblyOperatorMockTest {
 
         createMirrorMaker2Cluster(context, connectApi, false)
                 .onComplete(context.succeeding(v -> context.verify(() -> {
-                    ArgumentCaptor<JsonObject> configJsonCaptor = ArgumentCaptor.forClass(JsonObject.class);
+                    ArgumentCaptor<ObjectNode> configJsonCaptor = ArgumentCaptor.forClass(ObjectNode.class);
                     verify(connectApi).createConnector(any(), any(), anyInt(), eq(connectorName), configJsonCaptor.capture(), any());
-                    assertThat(configJsonCaptor.getValue().getString("connector.plugin.version"), is("[0.1.0,)"));
+                    assertThat(configJsonCaptor.getValue().path("connector.plugin.version").asString(), is("[0.1.0,)"));
 
                     async.flag();
                 })));
@@ -629,10 +629,10 @@ public class KafkaMirrorMaker2AssemblyOperatorMockTest {
 
         createMirrorMaker2Cluster(context, connectApi, false)
                 .onComplete(context.succeeding(v -> context.verify(() -> {
-                    ArgumentCaptor<JsonObject> configJsonCaptor = ArgumentCaptor.forClass(JsonObject.class);
+                    ArgumentCaptor<ObjectNode> configJsonCaptor = ArgumentCaptor.forClass(ObjectNode.class);
                     verify(connectApi).createConnector(any(), any(), anyInt(), eq(connectorName), configJsonCaptor.capture(), any());
                     // `connector.plugin.version` is forbidden, so the config JSON will not contain this key
-                    assertThat(configJsonCaptor.getValue().containsKey("connector.plugin.version"), is(false));
+                    assertThat(configJsonCaptor.getValue().has("connector.plugin.version"), is(false));
                     async.flag();
                 })));
     }

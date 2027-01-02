@@ -72,6 +72,8 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -1186,8 +1188,8 @@ public abstract class AbstractConnectOperator<C extends KubernetesClient, T exte
         return failedTasks;
     }
 
-    private static JsonObject asJson(KafkaConnectorSpec spec, KafkaConnectorConfiguration desiredConfig) {
-        JsonObject connectorConfigJson = new JsonObject();
+    private static ObjectNode asJson(KafkaConnectorSpec spec, KafkaConnectorConfiguration desiredConfig) {
+        ObjectNode connectorConfigJson = JsonNodeFactory.instance.objectNode();
 
         for (Map.Entry<String, String> cf : desiredConfig.asOrderedProperties().asMap().entrySet()) {
             connectorConfigJson.put(cf.getKey(), cf.getValue());
